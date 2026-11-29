@@ -304,13 +304,18 @@ fi
 # link() backs up whatever is already at the destination. Scripts are linked one
 # by one so other scripts in ~/.claude/scripts (e.g. hooks) are left alone.
 # settings.json stays a per-machine file: only the tracked fragment (status line,
-# gws hooks) is merged into it, with a backup first.
+# gws hooks) is merged into it, with a backup first. herdr's own Claude integration
+# is installed after that when herdr is present.
 if ask "Link Claude files (.claude/CLAUDE.md, .claude/scripts/*) and merge .claude/settings.fragment.json into ~/.claude/settings.json?"; then
   link .claude/CLAUDE.md
   for f in .claude/scripts/*.sh; do link "$f"; done
   # not say "$(...)": set -e ignores a failure inside an argument
   merged=$("$DOTFILES/.claude/scripts/merge-settings.sh" "$DOTFILES/.claude/settings.fragment.json" "$HOME/.claude/settings.json")
   say "$merged"
+  # after the merge: herdr adds its own hooks to settings.json, which the merge leaves alone
+  # CLAUDE_CONFIG_DIR pinned so herdr targets the same ~/.claude this step merged into
+  herdr_out=$(CLAUDE_CONFIG_DIR="$HOME/.claude" "$DOTFILES/.claude/scripts/herdr-claude-integration.sh")
+  say "$herdr_out"
 else
   say "skipping ~/.claude (pass -y to link it)"
 fi
