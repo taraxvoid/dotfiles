@@ -9,7 +9,9 @@ set -euo pipefail
 
 command -v herdr >/dev/null 2>&1 || { echo "herdr not installed, skipping Claude integration"; exit 0; }
 
-if herdr integration status 2>/dev/null | grep -q '^claude: current'; then
+# capture first: `grep -q` exiting early can SIGPIPE herdr, which pipefail turns into "not current"
+status=$(herdr integration status 2>/dev/null || true)
+if grep -q '^claude: current' <<<"$status"; then
   echo "herdr Claude integration already current"
   exit 0
 fi
