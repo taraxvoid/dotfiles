@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# fake herdr: `integration status` prints $FAKE_HERDR_STATUS, `integration install X` logs to $FAKE_HERDR_LOG
+case "$1 $2" in
+  "integration status") printf '%s\n' "$FAKE_HERDR_STATUS" ;;
+  "integration install") echo "install $3" >>"$FAKE_HERDR_LOG" ;;
+  *) exit 2 ;;
+esac
