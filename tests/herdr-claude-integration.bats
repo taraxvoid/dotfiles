@@ -27,7 +27,10 @@ setup() {
 }
 
 @test "does nothing when herdr is missing" {
-  run env PATH="/usr/bin:/bin" "$script"
+  # a PATH holding bash but no herdr, even if the machine has a real one
+  mkdir "$BATS_TEST_TMPDIR/nobin"
+  ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/nobin/bash"
+  run env PATH="$BATS_TEST_TMPDIR/nobin" "$script"
   [ "$status" -eq 0 ]
   [[ "$output" == *"herdr not installed"* ]]
 }

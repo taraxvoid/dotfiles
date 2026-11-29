@@ -313,7 +313,8 @@ if ask "Link Claude files (.claude/CLAUDE.md, .claude/scripts/*) and merge .clau
   merged=$("$DOTFILES/.claude/scripts/merge-settings.sh" "$DOTFILES/.claude/settings.fragment.json" "$HOME/.claude/settings.json")
   say "$merged"
   # after the merge: herdr adds its own hooks to settings.json, which the merge leaves alone
-  herdr_out=$("$DOTFILES/.claude/scripts/herdr-claude-integration.sh")
+  # CLAUDE_CONFIG_DIR pinned so herdr targets the same ~/.claude this step merged into
+  herdr_out=$(CLAUDE_CONFIG_DIR="$HOME/.claude" "$DOTFILES/.claude/scripts/herdr-claude-integration.sh")
   say "$herdr_out"
 else
   say "skipping ~/.claude (pass -y to link it)"
