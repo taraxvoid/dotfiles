@@ -331,7 +331,7 @@ _gh_pr_act() {
     diff) gh pr diff --color=always $n | _page ;;
     checks) gh pr checks $n ;;
     threads) gpt $n ;;
-    "logs") gj $n ;;
+    "logs") gjf $n ;;
     "checkout (cd worktree)") _gh_pr_checkout $n ;;
     "merge (squash)") read -q "?Squash-merge #$n? [y/N] " && { echo; gh pr merge $n --squash } ;;
     "merge (commit)") read -q "?Merge #$n with a merge commit? [y/N] " && { echo; gh pr merge $n --merge } ;;
@@ -527,8 +527,9 @@ _gh_pr_run_id() {
 # the actual log via `gh run watch`. If the run already finished, `gh run
 # watch` just prints a one-liner, so fall back to the full annotated summary
 # (catches things like workflow-syntax failures that never produced jobs).
-#: grw [pr] -- stream the live log of the PR's latest run (summary if it finished)
-grw() {
+#: gjw [pr] -- stream the live log of the PR's latest run (summary if it finished; grw is the same)
+unalias grw gjw 2>/dev/null
+gjw() {
   local ref="${1:-}" run_id run_status
   run_id=$(_gh_pr_run_id "$ref") || return 1
   if [[ -z "$run_id" ]]; then
@@ -548,8 +549,9 @@ grw() {
 # Falls back to the annotated run summary when there's no log to fetch (e.g.
 # the run succeeded, so --log-failed has nothing to print, or it failed
 # before any job ran, like a workflow-syntax error).
-#: gj [pr] -- failed-step logs of the PR's latest run
-gj() {
+#: gjf [pr] -- failed-step logs of the PR's latest run
+unalias gjf 2>/dev/null
+gjf() {
   local ref="${1:-}" run_id conclusion
   run_id=$(_gh_pr_run_id "$ref") || return 1
   if [[ -z "$run_id" ]]; then
@@ -569,6 +571,28 @@ gj() {
     gh run view "$run_id"
   fi
 }
+
+# _gj_view [pr] [gh run view flags]: gh run view on a PR's (or this branch's) latest run
+_gj_view() {
+  local ref="${1:-}" run_id
+  (( $# )) && shift
+  run_id=$(_gh_pr_run_id "$ref") || return 1
+  if [[ -z "$run_id" ]]; then
+    echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
+    return 1
+  fi
+  gh run view "$run_id" "$@"
+}
+#: gjv [pr] -- view the PR's (or this branch's) latest workflow run
+unalias gjv 2>/dev/null
+gjv() { _gj_view "$@"; }
+#: gjr [pr] -- full log of every job in the PR's latest run
+unalias gjr 2>/dev/null
+gjr() { _gj_view "${1:-}" --log; }
+#: gjl [list args] -- list recent workflow runs (gh run list)
+alias gjl="gh run list"
+# grw predates the gj* family; keep it as an alias of gjw
+alias grw=gjw
 
 
 # PRs (gp*)
@@ -971,16 +995,16 @@ alias gsp="gh search prs"
 alias gsi="gh search issues"
 #: gsc <query> -- search code across GitHub
 alias gsc="gh search code"
-#: grel -- list releases
-alias grel="gh release list"
-#: grelc <tag> -- create a release
-alias grelc="gh release create"
+#: ghrl -- list releases
+alias ghrl="gh release list"
+#: ghrc <tag> -- create a release
+alias ghrc="gh release create"
 #: gapi <endpoint> -- raw GitHub API call (gh api)
 alias gapi="gh api"
 #: gauth -- which GitHub accounts gh is logged in as
 alias gauth="gh auth status"
-#: grv [tag] -- verify a release's attestation
-alias grv="gh release verify"
+#: ghrv [tag] -- verify a release's attestation
+alias ghrv="gh release verify"
 #: gha <verify|download|...> -- gh attestation (artifact provenance)
 alias gha="gh attestation"
 
