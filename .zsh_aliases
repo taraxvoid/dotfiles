@@ -180,6 +180,15 @@ _page() {
   if [[ -t 1 ]]; then LESS=${LESS:--FRX} ${=PAGER:-less}; else cat; fi
 }
 
+# _gh_paged <gh args>: gh with its output through _page. gh pages itself only by
+# its own rules (and not at all when we capture or pipe it), so view verbs go
+# through here: GH_PAGER=cat stops gh's own pager, GH_FORCE_TTY keeps its colors,
+# markdown rendering and table layout when piped. Plain gh off a terminal.
+_gh_paged() {
+  setopt local_options pipe_fail
+  if [[ -t 1 ]]; then GH_PAGER=cat GH_FORCE_TTY=${COLUMNS:-100} gh "$@" | _page; else gh "$@"; fi
+}
+
 # Bare commands act on the current branch when that is safe: its open PR
 # (_gh_pr_current) or, on a worktree-<N>-<slug> branch, issue N (_gh_branch_issue).
 # Destructive ones (gpm, gpx, gix) ask first via _confirm unless given -y/--yes.
@@ -327,9 +336,9 @@ _gh_pr_act() {
     diff logs "merge (commit)" "merge (squash)" ready review "rerun all failed" threads "update (base)" view watch \
     | fzf --prompt="#$n> " --height=~40%) || return 1
   case $action in
-    view) gh pr view $n ;;
+    view) _gh_paged pr view $n ;;
     diff) gh pr diff --color=always $n | _page ;;
-    checks) gh pr checks $n ;;
+    checks) _gh_paged pr checks $n ;;
     threads) gpt $n ;;
     "logs") gjf $n ;;
     "checkout (cd worktree)") _gh_pr_checkout $n ;;
@@ -538,7 +547,7 @@ gjw() {
   fi
   run_status=$(gh run view "$run_id" --json status -q .status)
   if [[ "$run_status" == "completed" ]]; then
-    gh run view "$run_id"
+    _gh_paged run view "$run_id"
   else
     gh run watch "$run_id" --exit-status
   fi
@@ -560,15 +569,15 @@ gjf() {
   fi
   conclusion=$(gh run view "$run_id" --json conclusion -q .conclusion)
   if [[ "$conclusion" != "failure" ]]; then
-    gh run view "$run_id"
+    _gh_paged run view "$run_id"
     return
   fi
   local out
   out=$(gh run view "$run_id" --log-failed 2>/dev/null)
   if [[ -n "$out" ]]; then
-    print -r -- "$out"
+    print -r -- "$out" | _page
   else
-    gh run view "$run_id"
+    _gh_paged run view "$run_id"
   fi
 }
 
@@ -581,7 +590,7 @@ _gj_view() {
     echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
     return 1
   fi
-  gh run view "$run_id" "$@"
+  _gh_paged run view "$run_id" "$@"
 }
 #: gjv [pr] -- view the PR's (or this branch's) latest workflow run
 unalias gjv 2>/dev/null
@@ -603,19 +612,22 @@ alias grw=gjw
 unalias gpv gpw gpe gpr gpma gpc gpa gprv gpu gpdn 2>/dev/null
 _gh_pr_cmd() {
   local sub=$1 n a
+  local -a gh_cmd=(gh)
+  # view verbs page (see _gh_paged)
+  [[ $sub == view ]] && gh_cmd=(_gh_paged)
   shift
   # -R/--repo (also attached, -Rowner/repo), help, or a PR selector anywhere (number,
   # #N, URL) means the caller already chose: no picker.
   for a in "$@"; do
-    [[ $a == (-R*|--repo|--repo=*|-h|--help|<->|\#<->|http(|s)://*) ]] && { gh pr ${=sub} "$@"; return }
+    [[ $a == (-R*|--repo|--repo=*|-h|--help|<->|\#<->|http(|s)://*) ]] && { $gh_cmd pr ${=sub} "$@"; return }
   done
   if [[ ${1:-} != <-> && ${1:-} != \#<-> ]] && [[ ${1:-} == -* || $# -eq 0 ]] \
       && [[ -t 1 ]] && (( $+commands[fzf] )) && ! _gh_pr_current >/dev/null; then
     n=$(_gh_pr_pick "PR ${sub%% *}> " '') || return
-    gh pr ${=sub} $n "$@"
+    $gh_cmd pr ${=sub} $n "$@"
     return
   fi
-  gh pr ${=sub} "$@"
+  $gh_cmd pr ${=sub} "$@"
 }
 #: gpv [pr] -- view a PR; bare, this branch's PR, else pick one
 gpv() { _gh_pr_cmd view "$@" }
@@ -780,9 +792,10 @@ alias gim="gh issue list --assignee @me"
 
 # Runs and workflows (gr*; gw* is worktrees)
 #: grvl [run] -- view a workflow run
-alias grvl="gh run view"
+unalias grvl grlg 2>/dev/null
+grvl() { _gh_paged run view "$@" }
 #: grlg [run] -- full log of a workflow run
-alias grlg="gh run view --log"
+grlg() { _gh_paged run view --log "$@" }
 # gdl: waiting deployment reviews (gh pending-deploys), or a plain sentence when none.
 #: gdl -- runs waiting on a deployment review (run id, environment, can-approve)
 unalias gdl 2>/dev/null
