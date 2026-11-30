@@ -1164,7 +1164,8 @@ _ns_ready() {
 }
 # _ns <view|approve|reject> [-w] [id...]: with ids (or no fzf, or no terminal)
 # runs `npm stage <sub>` on each; bare on a terminal it picks from the list
-# (approve and reject take several), asking first since both are final. approve
+# (approve and reject take several), asking first for reject only; approve goes
+# straight to npm's own 2FA prompt. approve
 # checks each id with _ns_ready first (-w: wait for it) and carries on with the
 # rest when one is not ready.
 _ns() {
@@ -1180,7 +1181,7 @@ _ns() {
       picked=$(_ns_pick -m) || return 1
     fi
     ids=(${(f)"$(print -r -- $picked | cut -f1)"})
-    if [[ $sub != view ]]; then
+    if [[ $sub == reject ]]; then
       _confirm "npm stage $sub ${(j:, :)${(f)"$(print -r -- $picked | cut -f2)"}}?" || return 1
     fi
   fi
@@ -1195,7 +1196,7 @@ _ns() {
 }
 #: nsv [id] -- view a staged npm publish (bare: fzf picker)
 nsv() { _ns view "$@" }
-#: nsa [-w] [id...] -- approve staged npm publishes, skipping ones still in review (-w: wait; bare: fzf multi-picker, asks first)
+#: nsa [-w] [id...] -- approve staged npm publishes, skipping ones still in review (-w: wait; bare: fzf multi-picker)
 nsa() { _ns approve "$@" }
 #: nsd [id...] -- reject staged npm publishes (bare: fzf multi-picker, asks first)
 nsd() { _ns reject "$@" }
