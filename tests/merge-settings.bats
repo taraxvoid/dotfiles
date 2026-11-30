@@ -176,6 +176,16 @@ setup() {
   [ "$(jq .sandbox.network.httpProxyPort "$s")" = 8080 ]
 }
 
+@test "allowUnixSockets is unioned once and existing sockets are kept" {
+  echo '{"sandbox":{"network":{"allowUnixSockets":["/tmp/claude/other.sock","/tmp/claude/ab/dev.sock"]}}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -r '.sandbox.network.allowUnixSockets[0]' "$s")" = /tmp/claude/other.sock ]
+  [ "$(jq '[.sandbox.network.allowUnixSockets[] | select(. == "/tmp/claude/ab/dev.sock")] | length' "$s")" = 1 ]
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -r '.sandbox.network.allowUnixSockets[0]' "$s")" = /tmp/claude/ab/dev.sock ]
+}
+
 @test "sandbox lists are unioned once and other sandbox keys are kept" {
   echo '{"sandbox":{"enabled":false,"allowUnsandboxedCommands":false,"network":{"allowedDomains":["example.com","github.com"]},"credentials":{"files":[{"path":"~/.ssh","mode":"mask"}]}}}' >"$s"
   merge-settings.sh "$frag" "$s"
