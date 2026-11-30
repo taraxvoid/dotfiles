@@ -518,15 +518,16 @@ alias gfm="git fetch --all && git merge origin/main"
 alias gfn="git fetch --all && git merge origin/next"
 
 # Resolve the databaseId of a PR's most recent run (current branch, or pass
-# a PR number/branch). 
+# a PR number/branch). A second arg adds a `gh run list --status` filter.
 _gh_pr_run_id() {
-  local ref="${1:-}"
+  local ref="${1:-}" status=()
+  [[ -n ${2:-} ]] && status=(--status "$2")
   if [[ -n "$ref" ]]; then
     ref=$(gh pr view "$ref" --json headRefName -q .headRefName) || return 1
   else
     ref=$(git branch --show-current)
   fi
-  gh run list --branch "$ref" --limit 1 --json databaseId -q '.[0].databaseId'
+  gh run list --branch "$ref" "${status[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
 # Stream live job output for a PR's most recent run (current branch, or pass
@@ -556,19 +557,14 @@ gjw() {
 # Falls back to the annotated run summary when there's no log to fetch (e.g.
 # the run succeeded, so --log-failed has nothing to print, or it failed
 # before any job ran, like a workflow-syntax error).
-#: gjf [pr] -- failed-step logs of the PR's latest run
+#: gjf [pr] -- failed-step logs of the PR's (or this branch's) latest failed run (same run grf reruns)
 unalias gjf 2>/dev/null
 gjf() {
-  local ref="${1:-}" run_id conclusion
-  run_id=$(_gh_pr_run_id "$ref") || return 1
+  local ref="${1:-}" run_id
+  run_id=$(_gh_pr_run_id "$ref" failure) || return 1
   if [[ -z "$run_id" ]]; then
-    echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
+    echo "no failed runs found for branch ${ref:-$(git branch --show-current)}" >&2
     return 1
-  fi
-  conclusion=$(gh run view "$run_id" --json conclusion -q .conclusion)
-  if [[ "$conclusion" != "failure" ]]; then
-    _gh_paged run view "$run_id"
-    return
   fi
   local out
   out=$(gh run view "$run_id" --log-failed 2>/dev/null)
