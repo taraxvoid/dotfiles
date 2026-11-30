@@ -33,7 +33,20 @@ d() {
   [ -z "$output" ]
 }
 
-@test "gdv needs an id" {
+@test "gdv needs an id off a terminal" {
   run d gdv
   [ "$status" -eq 1 ]
+}
+
+@test "gdl -l prints the table off a terminal" {
+  run d 'gdl -l prod'
+  [ "$status" -eq 0 ]
+  [[ "$output" == ID*ENV*STATE* ]]
+}
+
+@test "gdv with an id prints that deployment's history" {
+  run zsh -fc 'gh() { [[ $2 == repos/*/deployments/42/statuses ]] && print -r -- "[{\"created_at\":\"2026-11-29T10:00:00Z\",\"state\":\"success\",\"description\":\"ok\",\"log_url\":\"u\"}]" | jq -r "$4"; }
+    source "$0"; gdv 42' "$BATS_TEST_DIRNAME/../.zsh_aliases"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2026-11-29 10:00"*"success"*"ok"* ]]
 }

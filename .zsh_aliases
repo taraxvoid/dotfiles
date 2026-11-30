@@ -819,35 +819,61 @@ _gd_rows() {
       }
     }' --jq "$_gd_jq"
 }
-#: gdl [env] [limit] -- recent deployments, newest first, with current state (pending, in progress, success, failure...)
+typeset -g _gd_status_jq='.[] | [(.created_at | sub("T"; " ") | .[0:16]), .state,
+  (.description // "-"), (.log_url // "-")] | @tsv'
+# _gd_history <repo> <id>: status history of one deployment (repo is owner/name)
+_gd_history() {
+  gh api "repos/$1/deployments/$2/statuses" --jq "$_gd_status_jq" | column -t -s $'\t'
+}
+# _gd_pick <prompt> <rows>: fzf over _gd_rows output (preview = status history),
+# prints the chosen deployment id. The repo is resolved up front because fzf
+# runs the preview in sh, where gh's {owner}/{repo} would clash with fzf's {}.
+_gd_pick() {
+  local repo tab=$'\t'
+  repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || return 1
+  print -r -- "$2" | fzf --delimiter=$'\t' --tabstop=12 --prompt=$1 --header=$_gd_head \
+    --preview="gh api repos/$repo/deployments/{1}/statuses --jq '$_gd_status_jq' | column -t -s '$tab'" \
+    --preview-window=right,50% | cut -f1
+}
+# _gd_browse <list 0|1> <prompt> <rows>: rows as a table, or on a terminal with
+# fzf (and no -l) a picker that shows the chosen deployment's history.
+_gd_browse() {
+  local list=$1 prompt=$2 rows=$3 id
+  if [[ -z $rows ]]; then print "No deployments."; return; fi
+  if (( list )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
+    print -r -- "$_gd_head"$'\n'"$rows" | column -t -s $'\t' | _page
+    return
+  fi
+  id=$(_gd_pick $prompt "$rows") && [[ -n $id ]] || return 1
+  _gd_history '{owner}/{repo}' $id | _page
+}
+#: gdl [-l] [env] [limit] -- recent deployments with current state; on a terminal an fzf picker (enter: history), -l prints the table
 unalias gdl 2>/dev/null
 gdl() {
-  local out
+  local list=0 out
+  [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
   out=$(_gd_rows "$@") || return
-  if [[ -n $out ]]; then
-    print -r -- "$_gd_head"$'\n'"$out" | column -t -s $'\t' | _page
-  else
-    print "No deployments."
-  fi
+  _gd_browse $list 'deploy> ' "$out"
 }
-#: gds [env] -- status of the latest deployment in each environment
+#: gds [-l] [env] -- latest deployment in each environment; on a terminal an fzf picker (enter: history), -l prints the table
 unalias gds 2>/dev/null
 gds() {
-  local out
+  local list=0 out
+  [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
   out=$(_gd_rows "${1:-}" 100) || return
-  if [[ -n $out ]]; then
-    print -r -- "$_gd_head"$'\n'"$(print -r -- "$out" | awk -F'\t' '!seen[$2]++')" | column -t -s $'\t'
-  else
-    print "No deployments."
-  fi
+  _gd_browse $list 'env> ' "$(print -r -- "$out" | awk -F'\t' '!seen[$2]++')"
 }
-#: gdv <id> -- status history of one deployment (state, description, log url)
+#: gdv [id] -- status history of a deployment (state, description, log url); bare on a terminal, an fzf picker
 unalias gdv 2>/dev/null
 gdv() {
-  (( $# )) || { print -u2 "usage: gdv <deployment-id>"; return 1 }
-  gh api "repos/{owner}/{repo}/deployments/$1/statuses" \
-    --jq '.[] | [(.created_at | sub("T"; " ") | .[0:16]), .state, (.description // "-"), (.log_url // "-")] | @tsv' \
-    | column -t -s $'\t'
+  local id=${1:-}
+  if [[ -z $id ]]; then
+    if [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
+      print -u2 "usage: gdv <deployment-id>"; return 1
+    fi
+    id=$(_gd_pick 'deploy> ' "$(_gd_rows '' 100)") && [[ -n $id ]] || return 1
+  fi
+  _gd_history '{owner}/{repo}' $id | _page
 }
 # gdp: waiting deployment reviews (gh pending-deploys), or a plain sentence when none.
 #: gdp -- runs waiting on a deployment review (run id, environment, can-approve)
