@@ -260,13 +260,18 @@ _gh_pr_pick() {
 }
 
 # _gh_pr_threads <pr>: unresolved review threads on a PR (inline review comments,
-# e.g. Codacy or CodeRabbit), one per line: file:line, author, first line of the
-# comment, (outdated) when the code moved. Prints nothing when all are resolved.
+# e.g. Codacy or CodeRabbit) with their full content. Per thread: an unindented
+# header (file:line, "(outdated)" when the code moved), then each comment as an
+# indented "@author" line with its body indented further; threads are separated
+# by a blank line. Prints nothing when all are resolved. gpt counts the headers,
+# so keep every other line indented or blank.
 # The jq filter lives in _gh_pr_threads_jq so tests can feed it canned JSON.
 typeset -g _gh_pr_threads_jq='
+  def indent: (. // "") | gsub("\r"; "") | sub("^\\s+"; "") | sub("\\s+$"; "") | split("\n") | map("    " + .) | join("\n");
   [.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]
-  | .[] | .comments.nodes[0] as $c
-  | "\(.path):\(.line // .originalLine // 0)  @\($c.author.login // "ghost")  \(($c.body // "") | split("\n") | map(select(test("\\S"))) | .[0] // "" | .[0:100])\(if .isOutdated then "  (outdated)" else "" end)"'
+  | map("\(.path):\(.line // .originalLine // 0)\(if .isOutdated then "  (outdated)" else "" end)\n"
+      + ([.comments.nodes[] | "  @\(.author.login // "ghost")\n\(.body | indent)"] | join("\n")))
+  | join("\n\n") | select(. != "")'
 _gh_pr_threads() {
   local repo owner name json
   repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || return 1
@@ -279,7 +284,7 @@ _gh_pr_threads() {
         pullRequest(number: $number) {
           reviewThreads(first: 100) {
             nodes { isResolved isOutdated path line originalLine
-              comments(first: 1) { nodes { body author { login } } } }
+              comments(first: 100) { nodes { body author { login } } } }
           }
         }
       }
@@ -287,7 +292,8 @@ _gh_pr_threads() {
   print -r -- $json | jq -r "$_gh_pr_threads_jq"
 }
 
-# gpt: open (unresolved) review threads on a PR, e.g. Codacy's inline comments.
+# gpt: open (unresolved) review threads on a PR, e.g. Codacy's inline comments,
+# with the full comment text, paged on a terminal.
 # Bare: this branch's PR, else pick one. Also shown under `gps <N>` and in the
 # gps action menu.
 #: gpt [pr] -- open (unresolved) review threads on a PR, e.g. Codacy; bare, this branch's PR, else pick one
@@ -303,8 +309,8 @@ gpt() {
   fi
   out=$(_gh_pr_threads $n) || return
   if [[ -n $out ]]; then
-    print -r -- "#$n: $(print -r -- $out | wc -l | tr -d ' ') open review thread(s)"
-    print -r -- $out
+    { print -r -- "#$n: $(print -r -- $out | grep -c '^[^ ]') open review thread(s)"
+      print -r -- $out } | _page
   else
     print -r -- "#$n: no open review threads"
   fi
