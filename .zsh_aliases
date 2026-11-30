@@ -796,15 +796,18 @@ grvl() { _gh_paged run view "$@" }
 grlg() { _gh_paged run view --log "$@" }
 
 # Deployments (gd*). _gd_rows [env] [limit]: recent deployments, newest first, one
-# TSV row each: id, environment, ref, short sha, state, creator, created (UTC).
+# TSV row each: id, environment, ref, short sha, state, creator, age (5m, 3h, 2d).
 # One GraphQL call, since latestStatus saves a statuses request per deployment.
 # State is the latest status (success, failure, in_progress, queued, pending,
 # waiting, inactive, error), or "none" before any status exists.
-typeset -g _gd_jq='.data.repository.deployments.nodes[] | [(.databaseId | tostring), .environment,
+typeset -g _gd_jq='def age: ([now - fromdateiso8601, 0] | max) as $s
+    | if $s < 3600 then "\($s / 60 | floor)m" elif $s < 86400 then "\($s / 3600 | floor)h"
+      else "\($s / 86400 | floor)d" end;
+  .data.repository.deployments.nodes[] | [(.databaseId | tostring), .environment,
   (.ref.name // "-"), (.commit.abbreviatedOid // "-"),
   ((.latestStatus.state // "none") | ascii_downcase), (.creator.login // "-"),
-  (.createdAt | sub("T"; " ") | .[0:16])] | @tsv'
-typeset -g _gd_head=$'ID\tENV\tREF\tSHA\tSTATE\tBY\tCREATED (UTC)'
+  (.createdAt | age)] | @tsv'
+typeset -g _gd_head=$'ID\tENV\tREF\tSHA\tSTATE\tBY\tAGE'
 _gd_rows() {
   local env=${1:-} limit=${2:-30} decl='' filt=''
   local -a envarg=()
@@ -819,63 +822,129 @@ _gd_rows() {
       }
     }' --jq "$_gd_jq"
 }
-typeset -g _gd_status_jq='.[] | [(.created_at | sub("T"; " ") | .[0:16]), .state,
-  (.description // "-"), (.log_url // "-")] | @tsv'
-# _gd_history <repo> <id>: status history of one deployment (repo is owner/name)
-_gd_history() {
-  gh api "repos/$1/deployments/$2/statuses" --jq "$_gd_status_jq" | column -t -s $'\t'
+# _gd_table <color 0|1> <key 0|1>: align a TSV of _gd_head + _gd_rows rows into
+# columns. color: state green/red/yellow/dim, env cyan, header bold. key: prefix
+# each line with "id<TAB>env<TAB>" for fzf (the header gets two empty fields).
+# Padding is done on the plain text, so escape codes don't skew the columns.
+_gd_table() {
+  awk -F'\t' -v color=$1 -v key=$2 '
+    function paint(code, s) { return (color && code != "") ? "\033[" code "m" s "\033[0m" : s }
+    function scode(s) {
+      if (s == "success") return "32"
+      if (s == "failure" || s == "error") return "31"
+      if (s ~ /^(in_progress|queued|pending|waiting)$/) return "33"
+      return "2"
+    }
+    { n = NR; nf[n] = NF; for (i = 1; i <= NF; i++) { cell[n, i] = $i; if (length($i) > w[i]) w[i] = length($i) } }
+    END {
+      for (r = 1; r <= n; r++) {
+        line = key ? (r == 1 ? "\t\t" : cell[r, 1] "\t" cell[r, 2] "\t") : ""
+        for (i = 1; i <= nf[r]; i++) {
+          s = cell[r, i]
+          code = r == 1 ? "1" : i == 2 ? "36" : i == 5 ? scode(s) : (i == 4 || i >= 6) ? "2" : ""
+          line = line paint(code, s) (i < nf[r] ? sprintf("%" (w[i] - length(s) + 2) "s", "") : "")
+        }
+        print line
+      }
+    }'
 }
-# _gd_pick <prompt> <rows>: fzf over _gd_rows output (preview = status history),
-# prints the chosen deployment id. The repo is resolved up front because fzf
-# runs the preview in sh, where gh's {owner}/{repo} would clash with fzf's {}.
+# _gd_show_jq: one deployment ($d, REST) and its statuses ($s): a summary (env,
+# ref, commit, current state and how long it took, env url, log urls) then the
+# status history oldest first, like a log, with time since the deployment began.
+typeset -g _gd_show_jq='
+  def c(code; s): if $color == 1 then "\u001b[\(code)m\(s)\u001b[0m" else s end;
+  def pad(n): . as $x | $x + ([range(0; n - ($x | length))] | map(" ") | join(""));
+  def scode: if . == "success" then "32" elif IN("failure", "error") then "31"
+    elif IN("in_progress", "queued", "pending", "waiting") then "33" else "2" end;
+  def st(n): . as $x | c($x | scode; $x | pad(n));
+  def t: fromdateiso8601 | strflocaltime("%Y-%m-%d %H:%M:%S");
+  def dur: if . < 60 then "\(.)s" elif . < 3600 then "\(. / 60 | floor)m\(. % 60)s"
+    else "\(. / 3600 | floor)h\(. % 3600 / 60 | floor)m" end;
+  ($d.created_at | fromdateiso8601) as $t0
+  | ($s | sort_by(.created_at, .id)) as $h
+  | ($h | last) as $cur
+  | c("1"; "deployment \($d.id)") + "  " + c("36"; $d.environment)
+      + "  \($d.ref) @ " + c("33"; $d.sha[0:7]) + "  by \($d.creator.login // "-")",
+    (if $subj != "" then "  commit   \($subj)" else empty end),
+    "  started  \($d.created_at | t)",
+    "  state    " + (if $cur then ($cur.state | st(0))
+        + c("2"; "  after \(($cur.created_at | fromdateiso8601) - $t0 | dur)") else c("2"; "none") end),
+    (if ($d.description // "") != "" then "  about    \($d.description)" else empty end),
+    ([$h[].environment_url // empty | select(. != "")] | last // empty | "  url      \(.)"),
+    ([$h[].log_url // empty | select(. != "")] | unique[] | "  log      \(.)"),
+    "",
+    c("1"; "history"),
+    (if ($h | length) == 0 then c("2"; "  no statuses yet") else
+      $h[] | "  \(.created_at | t)  " + c("2"; "+\((.created_at | fromdateiso8601) - $t0 | dur)" | pad(7))
+        + "  " + (.state | st(12)) + (.description // "")
+    end)'
+# _gd_show <color 0|1> <repo> <id>: summary and history of one deployment (repo is
+# owner/name, or gh's {owner}/{repo}). The commit subject comes from the local
+# clone when it has that commit.
+_gd_show() {
+  local color=$1 repo=$2 id=$3 dep sts subj
+  dep=$(gh api "repos/$repo/deployments/$id") || return
+  sts=$(gh api "repos/$repo/deployments/$id/statuses?per_page=100") || return
+  subj=$(git log -1 --format=%s "$(print -r -- $dep | jq -r .sha)" 2>/dev/null)
+  jq -rn --argjson d "$dep" --argjson s "$sts" --argjson color $color --arg subj "$subj" "$_gd_show_jq"
+}
+# _gd_pick <prompt> <header> <rows>: fzf over _gd_rows output, colored, with the
+# deployment summary as preview; prints "id<TAB>env" of the pick. The repo is
+# resolved up front because the preview runs in a fresh shell, where gh's
+# {owner}/{repo} would clash with fzf's {}.
 _gd_pick() {
-  local repo tab=$'\t'
+  local repo prev
   repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || return 1
-  print -r -- "$2" | fzf --delimiter=$'\t' --tabstop=12 --prompt=$1 --header=$_gd_head \
-    --preview="gh api repos/$repo/deployments/{1}/statuses --jq '$_gd_status_jq' | column -t -s '$tab'" \
-    --preview-window=right,50% | cut -f1
+  prev="zsh -fc 'source \"\$0\"; _gd_show 1 \"\$1\" \"\$2\"' ${(q)_zsh_aliases_file} ${(q)repo} {1}"
+  print -r -- "$_gd_head"$'\n'"$3" | _gd_table 1 1 \
+    | fzf --ansi --delimiter=$'\t' --with-nth=3.. --header-lines=1 --header=$2 --prompt=$1 \
+      --preview=$prev --preview-window=down,60% | cut -f1,2
 }
-# _gd_browse <list 0|1> <prompt> <rows>: rows as a table, or on a terminal with
-# fzf (and no -l) a picker that shows the chosen deployment's history.
-_gd_browse() {
-  local list=$1 prompt=$2 rows=$3 id
-  if [[ -z $rows ]]; then print "No deployments."; return; fi
-  if (( list )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
-    print -r -- "$_gd_head"$'\n'"$rows" | column -t -s $'\t' | _page
-    return
-  fi
-  id=$(_gd_pick $prompt "$rows") && [[ -n $id ]] || return 1
-  _gd_history '{owner}/{repo}' $id | _page
+# _gd_list <list 0|1> <rows>: true (after printing rows as a table, colored on a
+# terminal) when there is nothing to pick from: no rows, -l, a pipe, or no fzf.
+_gd_list() {
+  if [[ -z $2 ]]; then print "No deployments."; return 0; fi
+  (( $1 )) || [[ ! -t 1 ]] || (( ! $+commands[fzf] )) || return 1
+  local color=0
+  [[ -t 1 ]] && color=1
+  print -r -- "$_gd_head"$'\n'"$2" | _gd_table $color 0 | _page
 }
-#: gdl [-l] [env] [limit] -- recent deployments with current state; on a terminal an fzf picker (enter: history), -l prints the table
+#: gdl [-l] [env] [limit] -- recent deployments, newest first; on a terminal an fzf picker (enter: summary and history), -l prints the table
 unalias gdl 2>/dev/null
 gdl() {
-  local list=0 out
+  local list=0 out pick
   [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
   out=$(_gd_rows "$@") || return
-  _gd_browse $list 'deploy> ' "$out"
+  _gd_list $list "$out" && return
+  pick=$(_gd_pick "deploy${1:+ $1}> " 'enter: summary and history' "$out") && [[ -n $pick ]] || return 1
+  _gd_show 1 '{owner}/{repo}' ${pick%%$'\t'*} | _page
 }
-#: gds [-l] [env] -- latest deployment in each environment; on a terminal an fzf picker (enter: history), -l prints the table
+#: gds [-l] [env] -- latest deployment in each environment; on a terminal an fzf picker (enter: that environment's deployments), -l prints the table
 unalias gds 2>/dev/null
 gds() {
-  local list=0 out
+  local list=0 out pick
   [[ ${1:-} == (-l|--list) ]] && { list=1; shift }
   out=$(_gd_rows "${1:-}" 100) || return
-  _gd_browse $list 'env> ' "$(print -r -- "$out" | awk -F'\t' '!seen[$2]++')"
+  out=$(print -r -- "$out" | awk -F'\t' '!seen[$2]++')
+  _gd_list $list "$out" && return
+  pick=$(_gd_pick 'env> ' "enter: that environment's deployments" "$out") && [[ -n $pick ]] || return 1
+  gdl ${pick#*$'\t'}
 }
-#: gdv [id] -- status history of a deployment (state, description, log url); bare on a terminal, an fzf picker
+#: gdv [id] -- summary and status history of a deployment (oldest first, log urls); bare on a terminal, an fzf picker
 unalias gdv 2>/dev/null
 gdv() {
-  local id=${1:-} rows
+  local id=${1:-} rows color=0
   if [[ -z $id ]]; then
     if [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
       print -u2 "usage: gdv <deployment-id>"; return 1
     fi
     rows=$(_gd_rows '' 100) || return
     [[ -n $rows ]] || { print "No deployments."; return }
-    id=$(_gd_pick 'deploy> ' "$rows") && [[ -n $id ]] || return 1
+    id=$(_gd_pick 'deploy> ' 'enter: summary and history' "$rows") && [[ -n $id ]] || return 1
+    id=${id%%$'\t'*}
   fi
-  _gd_history '{owner}/{repo}' $id | _page
+  [[ -t 1 ]] && color=1
+  _gd_show $color '{owner}/{repo}' $id | _page
 }
 # gdp: waiting deployment reviews (gh pending-deploys), or a plain sentence when none.
 #: gdp -- runs waiting on a deployment review (run id, environment, can-approve)

@@ -8,7 +8,7 @@ setup() {
 }
 
 d() {
-  zsh -fc 'gh() { local a; for a in "$@"; do [[ $a == .data* ]] && { print -r -- "$JSON" | jq -r "$a"; return; }; done; return 1 }
+  zsh -fc 'gh() { local a; for a in "$@"; do [[ $a == *.data.repository* ]] && { print -r -- "$JSON" | jq -r "$a"; return; }; done; return 1 }
     source "$0"; '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
 }
 
@@ -44,9 +44,29 @@ d() {
   [[ "$output" == ID*ENV*STATE* ]]
 }
 
-@test "gdv with an id prints that deployment's history" {
-  run zsh -fc 'gh() { [[ $2 == repos/*/deployments/42/statuses ]] && print -r -- "[{\"created_at\":\"2026-11-29T10:00:00Z\",\"state\":\"success\",\"description\":\"ok\",\"log_url\":\"u\"}]" | jq -r "$4"; }
+@test "gdl -l aligns columns and leaves color off a terminal" {
+  run d 'gdl -l'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *$'\e'* ]]
+  [[ "$output" != *$'\t'* ]]
+  [[ "${lines[1]}" == "9   prod     main"* ]]
+  [[ "${lines[2]}" == "8   staging  main"* ]]
+}
+
+@test "gdv with an id prints a summary, then the history oldest first" {
+  run env TZ=UTC zsh -fc 'gh() {
+      case $2 in
+        repos/*/deployments/42) print -r -- "{\"id\":42,\"environment\":\"prod\",\"ref\":\"main\",\"sha\":\"abc1234def\",\"creator\":{\"login\":\"me\"},\"created_at\":\"2026-11-29T10:00:00Z\"}" ;;
+        repos/*/deployments/42/statuses*) print -r -- "[
+          {\"id\":2,\"created_at\":\"2026-11-29T10:12:30Z\",\"state\":\"success\",\"description\":\"done\",\"log_url\":\"https://x/run/1\"},
+          {\"id\":1,\"created_at\":\"2026-11-29T10:00:05Z\",\"state\":\"in_progress\",\"description\":\"\",\"log_url\":\"https://x/run/1\"}]" ;;
+        *) return 1 ;;
+      esac }
     source "$0"; gdv 42' "$BATS_TEST_DIRNAME/../.zsh_aliases"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"2026-11-29 10:00"*"success"*"ok"* ]]
+  [[ "$output" != *$'\e'* ]]
+  [[ "${lines[0]}" == "deployment 42  prod  main @ abc1234  by me" ]]
+  [[ "$output" == *"state    success  after 12m30s"* ]]
+  [ "$(grep -c 'https://x/run/1' <<<"$output")" -eq 1 ]
+  [[ "$output" == *"10:00:05  +5s"*"in_progress"*"10:12:30  +12m30s  success     done"* ]]
 }
