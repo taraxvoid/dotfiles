@@ -794,10 +794,65 @@ unalias grvl grlg 2>/dev/null
 grvl() { _gh_paged run view "$@" }
 #: grlg [run] -- full log of a workflow run
 grlg() { _gh_paged run view --log "$@" }
-# gdl: waiting deployment reviews (gh pending-deploys), or a plain sentence when none.
-#: gdl -- runs waiting on a deployment review (run id, environment, can-approve)
+
+# Deployments (gd*). _gd_rows [env] [limit]: recent deployments, newest first, one
+# TSV row each: id, environment, ref, short sha, state, creator, created (UTC).
+# One GraphQL call, since latestStatus saves a statuses request per deployment.
+# State is the latest status (success, failure, in_progress, queued, pending,
+# waiting, inactive, error), or "none" before any status exists.
+typeset -g _gd_jq='.data.repository.deployments.nodes[] | [(.databaseId | tostring), .environment,
+  (.ref.name // "-"), (.commit.abbreviatedOid // "-"),
+  ((.latestStatus.state // "none") | ascii_downcase), (.creator.login // "-"),
+  (.createdAt | sub("T"; " ") | .[0:16])] | @tsv'
+typeset -g _gd_head=$'ID\tENV\tREF\tSHA\tSTATE\tBY\tCREATED (UTC)'
+_gd_rows() {
+  local env=${1:-} limit=${2:-30} decl='' filt=''
+  local -a envarg=()
+  if [[ -n $env ]]; then decl=', $env: String!'; filt=', environments: [$env]'; envarg=(-f env=$env); fi
+  gh api graphql -F owner='{owner}' -F name='{repo}' -F limit=$limit $envarg -f query='
+    query($owner: String!, $name: String!, $limit: Int!'$decl') {
+      repository(owner: $owner, name: $name) {
+        deployments(first: $limit, orderBy: {field: CREATED_AT, direction: DESC}'$filt') {
+          nodes { databaseId environment ref { name } commit { abbreviatedOid }
+                  creator { login } createdAt latestStatus { state } }
+        }
+      }
+    }' --jq "$_gd_jq"
+}
+#: gdl [env] [limit] -- recent deployments, newest first, with current state (pending, in progress, success, failure...)
 unalias gdl 2>/dev/null
 gdl() {
+  local out
+  out=$(_gd_rows "$@") || return
+  if [[ -n $out ]]; then
+    print -r -- "$_gd_head"$'\n'"$out" | column -t -s $'\t' | _page
+  else
+    print "No deployments."
+  fi
+}
+#: gds [env] -- status of the latest deployment in each environment
+unalias gds 2>/dev/null
+gds() {
+  local out
+  out=$(_gd_rows "${1:-}" 100) || return
+  if [[ -n $out ]]; then
+    print -r -- "$_gd_head"$'\n'"$(print -r -- "$out" | awk -F'\t' '!seen[$2]++')" | column -t -s $'\t'
+  else
+    print "No deployments."
+  fi
+}
+#: gdv <id> -- status history of one deployment (state, description, log url)
+unalias gdv 2>/dev/null
+gdv() {
+  (( $# )) || { print -u2 "usage: gdv <deployment-id>"; return 1 }
+  gh api "repos/{owner}/{repo}/deployments/$1/statuses" \
+    --jq '.[] | [(.created_at | sub("T"; " ") | .[0:16]), .state, (.description // "-"), (.log_url // "-")] | @tsv' \
+    | column -t -s $'\t'
+}
+# gdp: waiting deployment reviews (gh pending-deploys), or a plain sentence when none.
+#: gdp -- runs waiting on a deployment review (run id, environment, can-approve)
+unalias gdp 2>/dev/null
+gdp() {
   local out
   out=$(gh pending-deploys) || return
   if [[ -n $out ]]; then print -r -- "$out"; else print "No deployments are waiting for review."; fi
