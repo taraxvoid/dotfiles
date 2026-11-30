@@ -702,3 +702,21 @@ zc() {
   run zc 'crv'
   [ "$output" = "claude --model opus /code-review high" ]
 }
+
+# gcm with real git: cd to the main checkout and put the default branch on it
+@test "gcm checks out main in the main checkout, stashing a dirty tree when it must" {
+  local r=$BATS_TEST_TMPDIR/repo
+  git init -q -b main "$r"
+  git -C "$r" -c user.email=a@b -c user.name=a commit -q --allow-empty -m i
+  git -C "$r" checkout -q -b feat
+  echo x >"$r/f"
+  git -C "$r" add f
+  git -C "$r" -c user.email=a@b -c user.name=a commit -q -m f
+  echo dirty >>"$r/f"
+  echo u >"$r/untracked"
+  run zsh -fc 'source "$0"; cd "$1" && gcm && git branch --show-current && git stash list' "$BATS_TEST_DIRNAME/../.zsh_aliases" "$r"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"checked out main"* ]]
+  [[ "$output" == *"gcm: auto-stash from feat"* ]]
+  [ -z "$(git -C "$r" status --porcelain)" ]
+}

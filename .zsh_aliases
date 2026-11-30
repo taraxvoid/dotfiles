@@ -329,6 +329,19 @@ _gh_pr_rerun_failed() {
   done
 }
 
+# _gh_pr_automerge <pr>: squash auto-merge and delete the branch after. Repos
+# with a merge queue reject --delete-branch, so retry without it there (the
+# queue or the repo's "delete head branches" setting handles cleanup).
+_gh_pr_automerge() {
+  local out
+  out=$(gh pr merge $1 --squash --auto --delete-branch 2>&1) && { [[ -z $out ]] || print -r -- $out; return 0 }
+  if [[ $out == *"merge queue"* ]]; then
+    gh pr merge $1 --squash --auto
+  else
+    print -ru2 -- $out; return 1
+  fi
+}
+
 # Action menu for one PR number (called by gps). Merge, auto-merge and close ask first.
 _gh_pr_act() {
   local n=$1 action
@@ -344,7 +357,7 @@ _gh_pr_act() {
     "checkout (cd worktree)") _gh_pr_checkout $n ;;
     "merge (squash)") read -q "?Squash-merge #$n? [y/N] " && { echo; gh pr merge $n --squash } ;;
     "merge (commit)") read -q "?Merge #$n with a merge commit? [y/N] " && { echo; gh pr merge $n --merge } ;;
-    "automerge (squash)") read -q "?Enable auto-merge for #$n and delete the branch after? [y/N] " && { echo; gh pr merge $n --squash --auto --delete-branch } ;;
+    "automerge (squash)") read -q "?Enable auto-merge for #$n and delete the branch after? [y/N] " && { echo; _gh_pr_automerge $n } ;;
     approve) gh pr review $n --approve ;;
     review) gh pr review $n ;;
     comment) gh pr comment $n ;;
@@ -1398,11 +1411,34 @@ gwo() {
 }
 
 # gcm: cd to the repo's main checkout (the first entry in git worktree list),
-# whatever branch it is on.
-#: gcm -- cd to the main checkout
+# then check out the default branch there. If the checkout fails (usually a
+# dirty tree), stash the changes (untracked included) and retry; if it still
+# fails, put the stash back and say so.
+#: gcm -- cd to the main checkout and check out its default branch (stashing if needed)
 unalias gcm 2>/dev/null
 gcm() {
-  _cd_branch_wt "main checkout" "$(git worktree list --porcelain | awk 'NR==1{print substr($0,10); exit}')"
+  local dir def cur
+  dir=$(git worktree list --porcelain | awk 'NR==1{print substr($0,10); exit}')
+  _cd_branch_wt "main checkout" "$dir" || return
+  def=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
+  def=${def#origin/}
+  if [[ -z $def ]]; then
+    for def in main master; do git show-ref --verify --quiet refs/heads/$def && break; def=; done
+  fi
+  [[ -n $def ]] || { print -u2 "gcm: cannot tell the default branch"; return 1 }
+  cur=$(git branch --show-current)
+  [[ $cur == $def ]] && return 0
+  git checkout --quiet $def 2>/dev/null && { echo "checked out $def"; return 0 }
+  if [[ -z $(git status --porcelain) ]]; then
+    print -u2 "gcm: cannot check out $def (see git checkout $def)"; return 1
+  fi
+  git stash push --include-untracked --quiet -m "gcm: auto-stash from ${cur:-detached HEAD}" || return 1
+  if git checkout --quiet $def; then
+    echo "checked out $def (stashed changes from ${cur:-detached HEAD}, see git stash list)"
+  else
+    git stash pop --quiet
+    print -u2 "gcm: cannot check out $def; changes restored"; return 1
+  fi
 }
 
 # gwr: git worktree remove. With args, passes them straight through (so
