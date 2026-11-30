@@ -267,7 +267,7 @@ _gh_pr_pick() {
 # so keep every other line indented or blank.
 # The jq filter lives in _gh_pr_threads_jq so tests can feed it canned JSON.
 typeset -g _gh_pr_threads_jq='
-  def indent: (. // "") | gsub("\r"; "") | sub("^\\s+"; "") | sub("\\s+$"; "") | split("\n") | map("    " + .) | join("\n");
+  def indent: (. // "") | gsub("\r"; "") | sub("^(\\s*\n)+"; "") | sub("\\s+$"; "") | split("\n") | map("    " + .) | join("\n");
   [.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)]
   | map("\(.path):\(.line // .originalLine // 0)\(if .isOutdated then "  (outdated)" else "" end)\n"
       + ([.comments.nodes[] | "  @\(.author.login // "ghost")\n\(.body | indent)"] | join("\n")))
