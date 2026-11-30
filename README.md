@@ -279,7 +279,7 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   for when Claude starts from a shell where fnox has loaded them.
 
 The fragment's `obsolete` lists name entries an earlier version added and that are
-now unsafe (`~/.local/share/mise` in `allowWrite`, `git pull *` in
+now unsafe (`~/.local/share/mise` and `~/.agent-browser` in `allowWrite`, `git pull *` in
 `excludedCommands`); `merge-settings.sh` removes them from an existing settings
 file. Remove `~/.cache/uv`, `~/.bun/install/cache` and `~/worktrees` from an
 existing `sandbox.filesystem.allowWrite` by hand.

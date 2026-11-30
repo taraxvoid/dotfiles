@@ -1,7 +1,7 @@
 {
   "obsolete": {
     "excludedCommands": ["git pull *"],
-    "allowWrite": ["~/.local/share/mise"]
+    "allowWrite": ["~/.local/share/mise", "~/.agent-browser"]
   },
   "sandbox": {
     "enabled": true,
