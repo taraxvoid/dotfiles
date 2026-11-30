@@ -16,7 +16,7 @@
 
 # Sandbox
 
-- Bash runs in a strict sandbox. `gh`, `git push/fetch/ls-remote` and `gws` run outside it with real credentials, but only as a bare call of their own, from inside the repo. A hook blocks other shapes and says how to reshape them. A keyring/TLS/`~/.ssh`/cache-write error from these means the call shape is wrong, not the sandbox.
+- Bash runs in a strict sandbox. `gh`, `git push/fetch/ls-remote` and `gws` run outside it with real credentials, but only as a bare call of their own (`gh` and `git` from inside the repo). A hook blocks other shapes and says how to reshape them. A keyring/TLS/`~/.ssh`/cache-write error from these means the call shape is wrong, not the sandbox.
 - `git pull` is not excluded: `git fetch`, then merge or rebase. `gh pr checkout` and `gh repo clone` are denied: `git fetch origin pull/<N>/head:<branch>` and check out sandboxed.
 - A hook runs the repo's pre-push checks sandboxed and rewrites the push to `--no-verify` (in auto mode, re-issue it as asked). If the checks fail, fix what they report; a host-dependent check failing on sandbox permissions gets its lefthook job tagged `ci`, not a wider sandbox.
 - `gh api` is read-only (a hook enforces it).

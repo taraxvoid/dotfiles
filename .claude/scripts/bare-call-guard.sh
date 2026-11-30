@@ -34,10 +34,12 @@ alt=$(printf '%s\n' "${words[@]}" | sort -u | paste -sd'|' -)
 
 Q=__Q__
 # Quoted strings become $Q and escaped characters `_`, so the separators and
-# redirects left are the shell's own; a backslash-newline is a space. (perl: a
-# bash loop over characters takes seconds on a long --body.)
+# redirects left are the shell's own; a backslash-newline is a space. A
+# double-quoted string still runs its $(...) and backticks, so their contents
+# stay, as (...) after the $Q. Backticks outside quotes become parens too.
+# (perl: a bash loop over characters takes seconds on a long --body.)
 # shellcheck disable=SC2016 # perl code, not shell
-bare=$(perl -0777 -pe 's{\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*"|\\\n|\\.}{ $& =~ /^[\x27"]/ ? "__Q__" : $& eq "\\\n" ? " " : "_" }gse' <<<"$cmd")
+bare=$(perl -0777 -pe 's{\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*"|\\\n|\\.}{ my $m = $&; $m =~ /^\x27/ ? "__Q__" : $m =~ /^"/ ? "__Q__" . join("", map { "($_)" } grep { defined } ($m =~ /\$\(([^()]*)\)|`([^`]*)`/g)) : $m eq "\\\n" ? " " : "_" }gse; tr/`/(/' <<<"$cmd")
 # fd duplications (2>&1, >&2) write no file; drop them before `&` splits segments
 bare=$(sed -E 's/[0-9]*>&([0-9]+|-)//g' <<<"$bare")
 
@@ -63,12 +65,19 @@ matches() {
 
 for s in ${segs[@]+"${segs[@]}"}; do
   reasons=() norm=$s pre='' wrap=''
-  # leading assignments and wrappers, in any order (`env A=1 gh`, `A=1 command gh`)
+  # leading assignments, redirects, wrappers and the wrappers' options, in any
+  # order (`env -u X gh`, `A=1 command gh`, `>log gh`)
   while :; do
     if [[ $norm =~ ^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*([[:space:]]+(.*))?$ ]]; then
       norm=${BASH_REMATCH[2]} pre=1
+    elif [[ $norm =~ ^[0-9]*(\>\>?|\<\<?)[[:space:]]*[^[:space:]]+([[:space:]]+(.*))?$ ]]; then
+      norm=${BASH_REMATCH[3]}
     elif [[ $norm =~ ^(command|builtin|env|exec|nohup|time|xargs)([[:space:]]+(.*))?$ ]]; then
       wrap=${BASH_REMATCH[1]} norm=${BASH_REMATCH[3]}
+    elif [ -n "$wrap" ] && [[ $norm =~ ^-u[[:space:]]+[^[:space:]]+([[:space:]]+(.*))?$ ]]; then
+      norm=${BASH_REMATCH[2]}
+    elif [ -n "$wrap" ] && [[ $norm =~ ^-[^[:space:]]*([[:space:]]+(.*))?$ ]]; then
+      norm=${BASH_REMATCH[2]}
     else
       break
     fi

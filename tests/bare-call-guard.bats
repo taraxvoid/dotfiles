@@ -63,9 +63,25 @@ blocks() {
   blocks "command gh pr view" "\`command\`"
 }
 
-@test "blocks redirects and heredocs" {
+@test "blocks redirects and heredocs, leading ones too" {
   blocks "gh run view 1 --log-failed > log.txt" "redirect"
   blocks "gh pr create --body-file - <<EOF" "redirect"
+  blocks ">log gh pr view" "redirect"
+  blocks "2>err git push" "redirect"
+}
+
+@test "sees through wrapper options" {
+  blocks "env -u GH_PAGER gh pr view" "\`env\`"
+  blocks "env -i gh pr view" "\`env\`"
+  blocks "time -p git push" "\`time\`"
+}
+
+@test "finds excluded commands run by a substitution" {
+  blocks 'echo "$(gh api user --jq .login)"' "own Bash call"
+  blocks 'echo "x `gh pr view`"' "own Bash call"
+  blocks 'echo `gh pr view`' "own Bash call"
+  blocks 'echo $(gh pr view)' "own Bash call"
+  allows 'echo "$(date)" | cat'
 }
 
 @test "blocks substitution anywhere in the call" {
