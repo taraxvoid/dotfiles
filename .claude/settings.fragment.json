@@ -19,7 +19,6 @@
     "filesystem": {
       "allowWrite": [
         "~/.cache/sandbox",
-	"~/.agent-browser",
         "~/.claude/plans",
         "~/Library/Preferences/.wrangler",
         "~/Library/Caches/aube",
