@@ -5,7 +5,7 @@
 # when the fragment asks for strict mode, allowLocalBinding=true when it asks for local
 # servers, enableWeakerNetworkIsolation=true when it asks for trustd) and its
 # allowlists (excluded commands, write dirs and
-# their denied subdirs, domains, credential files by path, env vars by name) are unioned with what is
+# their denied subdirs, domains, unix socket paths, credential files by path, env vars by name) are unioned with what is
 # there (existing entries win), each hook entry is appended to its event unless one of
 # its commands is already registered there (that hook then takes the fragment
 # hook's fields, such as a new timeout), permissions.allow, permissions.deny and permissions.ask rules
@@ -33,6 +33,9 @@ new=$(jq --slurpfile f "$frag" '
       | .sandbox.filesystem.allowWrite = merge(.sandbox.filesystem.allowWrite; $frag.sandbox.filesystem.allowWrite; .)
       | .sandbox.filesystem.denyWrite = merge(.sandbox.filesystem.denyWrite; $frag.sandbox.filesystem.denyWrite; .)
       | .sandbox.network.allowedDomains = merge(.sandbox.network.allowedDomains; $frag.sandbox.network.allowedDomains; .)
+      | (if $frag.sandbox.network.allowUnixSockets then
+          .sandbox.network.allowUnixSockets = merge(.sandbox.network.allowUnixSockets; $frag.sandbox.network.allowUnixSockets; .)
+        else . end)
       | .sandbox.credentials.files = merge(.sandbox.credentials.files; $frag.sandbox.credentials.files; .path)
       | .sandbox.credentials.envVars = merge(.sandbox.credentials.envVars; $frag.sandbox.credentials.envVars; .name)
     else . end)

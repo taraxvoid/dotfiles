@@ -38,6 +38,7 @@
       ]
     },
     "network": {
+      "allowUnixSockets": ["/tmp/claude/ab/dev.sock"],
       "allowLocalBinding": true,
       "allowedDomains": [
         "github.com",
