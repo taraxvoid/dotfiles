@@ -298,6 +298,15 @@
             "if": "Bash(gh *)"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.claude/scripts/bare-call-guard.sh"
+          }
+        ]
       }
     ],
     "WorktreeCreate": [

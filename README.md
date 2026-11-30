@@ -235,6 +235,16 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   gitdir's `commondir` are writable, and repointing them at a git dir in a scratch
   dir would hand its `core.sshCommand`, credential helper or `receivepack` to the
   unsandboxed git. Override with `CLAUDE_ALLOW_GIT_REMOTE_ANYWHERE=1`.
+- `bare-call-guard.sh` (PreToolUse on Bash) blocks a call that uses an excluded
+  command (read from `sandbox.excludedCommands`) in a shape that misses the
+  exclusion: piped or chained with other commands (or run from a substitution),
+  after `cd x &&`, with a file redirect or heredoc, a `VAR=x`/`env`/`command`
+  prefix, `git -C`/`-c` before the subcommand, or `$(...)`/backticks anywhere in
+  the call, quoted or not. Such a call runs sandboxed and fails with an error
+  that looks unrelated (gh can't write its cache, git can't read `~/.ssh`),
+  which models misread as a sandbox limit; the block message names the fix.
+  Separators and redirects inside quotes don't count, and fd duplication
+  (`2>&1`) is allowed. Override with `CLAUDE_ALLOW_ANY_CALL_SHAPE=1`.
 - `gh` subcommands that leave code behind, print the token or check out code
   unsandboxed (which runs the post-checkout hook and so mise) are denied: `gh alias
   set/import`, `gh extension`, `gh config set`, `gh auth status -t`, `gh auth
