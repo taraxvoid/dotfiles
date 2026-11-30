@@ -340,7 +340,7 @@ _gh_pr_act() {
     diff) gh pr diff --color=always $n | _page ;;
     checks) _gh_paged pr checks $n ;;
     threads) gpt $n ;;
-    "logs") gjf $n ;;
+    "logs") grf $n ;;
     "checkout (cd worktree)") _gh_pr_checkout $n ;;
     "merge (squash)") read -q "?Squash-merge #$n? [y/N] " && { echo; gh pr merge $n --squash } ;;
     "merge (commit)") read -q "?Merge #$n with a merge commit? [y/N] " && { echo; gh pr merge $n --merge } ;;
@@ -360,22 +360,6 @@ _gh_pr_act() {
 alias ga="git add ."
 #: gci -- git commit
 alias gci="git commit"
-_gh_rerun_failed_branch() {
-  local branch run_id
-  branch=$(git branch --show-current)
-  if [[ -z "$branch" ]]; then
-    print -u2 -- "not on a branch"
-    return 1
-  fi
-  run_id=$(gh run list --branch "$branch" --status failure --limit 1 --json databaseId --jq '.[0].databaseId')
-  if [[ -z "$run_id" ]]; then
-    print -u2 -- "no failed runs found for branch $branch"
-    return 1
-  fi
-  gh run rerun --failed "$run_id"
-}
-#: grf -- rerun only the failed jobs of this branch's latest failed run
-alias grf=_gh_rerun_failed_branch
 
 #: gma -- abort an in-progress merge
 alias gma="git merge --abort"
@@ -517,17 +501,23 @@ alias gfm="git fetch --all && git merge origin/main"
 #: gfn -- fetch all remotes, merge origin/next
 alias gfn="git fetch --all && git merge origin/next"
 
+# Runs (gr*) act on a PR's branch: pass a PR number/URL, or none for this branch.
+# _gh_pr_branch [pr]: that branch's name.
+_gh_pr_branch() {
+  if [[ -n ${1:-} ]]; then
+    gh pr view "${1#\#}" --json headRefName -q .headRefName
+  else
+    git branch --show-current
+  fi
+}
+
 # Resolve the databaseId of a PR's most recent run (current branch, or pass
 # a PR number/branch). A second arg adds a `gh run list --status` filter.
 _gh_pr_run_id() {
-  local ref="${1:-}" filter=()
+  local branch filter=()
   [[ -n ${2:-} ]] && filter=(--status "$2")
-  if [[ -n "$ref" ]]; then
-    ref=$(gh pr view "$ref" --json headRefName -q .headRefName) || return 1
-  else
-    ref=$(git branch --show-current)
-  fi
-  gh run list --branch "$ref" "${filter[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
+  branch=$(_gh_pr_branch "${1:-}") || return 1
+  gh run list --branch "$branch" "${filter[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
 # Stream live job output for a PR's most recent run (current branch, or pass
@@ -535,9 +525,9 @@ _gh_pr_run_id() {
 # the actual log via `gh run watch`. If the run already finished, `gh run
 # watch` just prints a one-liner, so fall back to the full annotated summary
 # (catches things like workflow-syntax failures that never produced jobs).
-#: gjw [pr] -- stream the live log of the PR's latest run (summary if it finished; grw is the same)
+#: grw [pr] -- stream the live log of the PR's (or this branch's) latest run (summary if it finished)
 unalias grw gjw 2>/dev/null
-gjw() {
+grw() {
   local ref="${1:-}" run_id run_status
   run_id=$(_gh_pr_run_id "$ref") || return 1
   if [[ -z "$run_id" ]]; then
@@ -557,9 +547,9 @@ gjw() {
 # Falls back to the annotated run summary when there's no log to fetch (e.g.
 # the run succeeded, so --log-failed has nothing to print, or it failed
 # before any job ran, like a workflow-syntax error).
-#: gjf [pr] -- failed-step logs of the PR's (or this branch's) latest failed run (same run grf reruns)
-unalias gjf 2>/dev/null
-gjf() {
+#: grf [pr] -- failed-step logs of the PR's (or this branch's) latest failed run
+unalias grf gjf 2>/dev/null
+grf() {
   local ref="${1:-}" run_id
   run_id=$(_gh_pr_run_id "$ref" failure) || return 1
   if [[ -z "$run_id" ]]; then
@@ -575,30 +565,26 @@ gjf() {
   fi
 }
 
-# _gj_view [pr] [gh run view flags]: gh run view on a PR's (or this branch's) latest run
-_gj_view() {
-  local ref="${1:-}" run_id
-  (( $# )) && shift
+#: grv [pr] -- full log of every job in the PR's (or this branch's) latest run (summary when it has no logs)
+unalias grv gjv gjr 2>/dev/null
+grv() {
+  local ref="${1:-}" run_id out
   run_id=$(_gh_pr_run_id "$ref") || return 1
   if [[ -z "$run_id" ]]; then
     echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
     return 1
   fi
-  _gh_paged run view "$run_id" "$@"
+  out=$(gh run view "$run_id" --log 2>/dev/null)
+  if [[ -n "$out" ]]; then print -r -- "$out" | _page; else _gh_paged run view "$run_id"; fi
 }
-#: gjv [pr] -- view the PR's (or this branch's) latest workflow run
-unalias gjv 2>/dev/null
-gjv() { _gj_view "$@"; }
-#: gjr [pr] -- full log of every job in the PR's latest run
-unalias gjr 2>/dev/null
-gjr() { _gj_view "${1:-}" --log; }
-#: gjl [list args] -- list recent workflow runs (gh run list, paged; grl is the same)
-unalias gjl grl 2>/dev/null
-gjl() { _gh_paged run list "$@"; }
-alias grl=gjl
-#: grv [pr] -- view the PR's (or this branch's) latest workflow run (same as gjv)
-unalias grv 2>/dev/null
-grv() { gjv "$@"; }
+#: grl [pr] [list args] -- workflow runs of the PR's (or this branch's) branch (paged; gpr is the same)
+unalias grl gjl 2>/dev/null
+grl() {
+  local ref="" branch
+  if [[ ${1:-} == (<->|\#<->|http(|s)://*) ]]; then ref=$1; shift; fi
+  branch=$(_gh_pr_branch "$ref") || return 1
+  if [[ -n $branch ]]; then _gh_paged run list --branch "$branch" "$@"; else _gh_paged run list "$@"; fi
+}
 #: grs [pr] -- short status of the last 5 runs on the PR (or this branch)
 unalias grs 2>/dev/null
 grs() {
@@ -612,8 +598,6 @@ grs() {
     -q '.[] | [(if .status == "completed" then .conclusion else .status end), .workflowName, .event, .createdAt] | @tsv' \
     | column -t -s $'\t'
 }
-# grw predates the gj* family; keep it as an alias of gjw
-alias grw=gjw
 
 
 # PRs (gp*)
@@ -621,7 +605,7 @@ alias grw=gjw
 # naming a PR (or -R/--repo) pass straight to gh. Bare or flag-only, they act on
 # this branch's open PR; with none (a main checkout), on a terminal with fzf,
 # pick an open PR first (same rows as gps) and run on that. Otherwise plain gh.
-unalias gpv gpw gpe gpr gpma gpc gpa gprv gpu gpdn 2>/dev/null
+unalias gpv gpw gpe gpr gprd gpma gpc gpa gprv gpu gpdn 2>/dev/null
 _gh_pr_cmd() {
   local sub=$1 n a
   local -a gh_cmd=(gh)
@@ -650,8 +634,10 @@ gpw() { _gh_pr_cmd "checks --watch" "$@" }
 gpb() { gh pr view --web 2>/dev/null || gh pr create --web; }
 #: gpe [pr] -- edit a PR (title, body, labels, reviewers...); bare, this branch's PR, else pick one
 gpe() { _gh_pr_cmd edit "$@" }
-#: gpr [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick one
-gpr() { _gh_pr_cmd ready "$@" }
+#: gprd [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick one
+gprd() { _gh_pr_cmd ready "$@" }
+#: gpr [pr] [list args] -- workflow runs of a PR (same as grl)
+gpr() { grl "$@" }
 #: gpma [pr] -- turn on squash auto-merge, delete the branch after; bare, this branch's PR, else pick one
 gpma() { _gh_pr_cmd "merge --squash --auto --delete-branch" "$@" }
 #: gplm -- your open PRs
@@ -836,27 +822,27 @@ gda() { _gd approved "$@"; }
 gdx() { _gd rejected "$@"; }
 #: grx [run] -- cancel a workflow run
 alias grx="gh run cancel"
-# full rerun of the current branch's latest run (grf = failed only); any args
-# pass straight through to `gh run rerun` (e.g. a run id, --job, --debug)
-#: grr [run | rerun args] -- rerun this branch's latest run in full (grf = failed jobs only)
+# Rerun the current branch's latest run in full. With a run id (first arg is a
+# number) everything passes straight through to `gh run rerun`. Flag-only args
+# (--failed, --debug) apply to the latest run; --failed picks the latest failed one.
+#: grr [run] [--failed] [rerun args] -- rerun this branch's latest run (--failed: only the failed jobs of the latest failed run)
 unalias grr 2>/dev/null
 grr() {
-  if (( $# )); then
+  if [[ ${1:-} == <-> ]]; then
     gh run rerun "$@"
     return
   fi
-  local run_id
-  run_id=$(_gh_pr_run_id) || return 1
+  local run_id want
+  [[ " $* " == *" --failed "* ]] && want=failure
+  run_id=$(_gh_pr_run_id "" "$want") || return 1
   if [[ -z "$run_id" ]]; then
-    print -u2 -- "no runs found for branch $(git branch --show-current)"
+    print -u2 -- "no ${want:+failed }runs found for branch $(git branch --show-current)"
     return 1
   fi
-  gh run rerun "$run_id"
+  gh run rerun "$run_id" "$@"
 }
 #: grd [run] -- download a run's artifacts
 alias grd="gh run download"
-#: grb -- workflow runs for this branch
-alias grb='gh run list --branch "$(git branch --show-current)"'
 #: gwfl -- list workflows
 alias gwfl="gh workflow list"
 #: gwfr [workflow] -- trigger a workflow (workflow_dispatch)
