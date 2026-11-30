@@ -329,11 +329,24 @@ _gh_pr_rerun_failed() {
   done
 }
 
+# _gh_pr_automerge <pr>: squash auto-merge and delete the branch after. Repos
+# with a merge queue reject --delete-branch, so retry without it there (the
+# queue or the repo's "delete head branches" setting handles cleanup).
+_gh_pr_automerge() {
+  local out
+  out=$(gh pr merge $1 --squash --auto --delete-branch "${@:2}" 2>&1) && { [[ -z $out ]] || print -r -- $out; return 0 }
+  if [[ $out == *"merge queue"* ]]; then
+    gh pr merge $1 --squash --auto "${@:2}"
+  else
+    print -ru2 -- $out; return 1
+  fi
+}
+
 # Action menu for one PR number (called by gps). Merge, auto-merge and close ask first.
 _gh_pr_act() {
   local n=$1 action
   action=$(printf '%s\n' approve "automerge (squash)" browser "checkout (cd worktree)" checks close comment \
-    diff logs "merge (commit)" "merge (squash)" ready review "rerun all failed" threads "update (base)" view watch \
+    "dequeue (disable auto-merge)" diff logs "queue status" "merge (commit)" "merge (squash)" ready review "rerun all failed" threads "update (base)" view watch \
     | fzf --prompt="#$n> " --height=~40%) || return 1
   case $action in
     view) _gh_paged pr view $n ;;
@@ -344,7 +357,9 @@ _gh_pr_act() {
     "checkout (cd worktree)") _gh_pr_checkout $n ;;
     "merge (squash)") read -q "?Squash-merge #$n? [y/N] " && { echo; gh pr merge $n --squash } ;;
     "merge (commit)") read -q "?Merge #$n with a merge commit? [y/N] " && { echo; gh pr merge $n --merge } ;;
-    "automerge (squash)") read -q "?Enable auto-merge for #$n and delete the branch after? [y/N] " && { echo; gh pr merge $n --squash --auto --delete-branch } ;;
+    "automerge (squash)") read -q "?Enable auto-merge for #$n and delete the branch after? [y/N] " && { echo; _gh_pr_automerge $n } ;;
+    "queue status") gpqs $n ;;
+    "dequeue (disable auto-merge)") read -q "?Take #$n out of the merge queue / disable auto-merge? [y/N] " && { echo; gpdq $n } ;;
     approve) gh pr review $n --approve ;;
     review) gh pr review $n ;;
     comment) gh pr comment $n ;;
@@ -417,7 +432,11 @@ gpm() {
   for target in $prs; do
     [[ $target == <-> ]] && label="#$target" || label=$target
     if (( auto )) && _gh_pr_auto_ok $target $repo; then
-      print -u2 -- "Enabling auto-merge for $label (merge state $REPLY)"
+      if (( _gh_pr_queue )); then
+        print -u2 -- "Adding $label to the merge queue (merge state $REPLY)"
+      else
+        print -u2 -- "Enabling auto-merge for $label (merge state $REPLY)"
+      fi
       gh pr merge $target --squash --auto "${args[@]}" || rc=1
       continue
     fi
@@ -433,14 +452,86 @@ gpm() {
 # lacks it, e.g. private repos on a free personal plan) and the PR is not
 # mergeable yet (merge state BLOCKED or BEHIND; GitHub refuses auto-merge on a
 # PR that could merge now). Sets REPLY to the merge state.
+# A PR whose base branch has a merge queue always qualifies, in any merge state
+# (the queue takes mergeable PRs too): _gh_pr_queue is then set to 1.
+typeset -gi _gh_pr_queue=0
 _gh_pr_auto_ok() {
-  local info url state
-  info=$(gh pr view $1 ${2:+-R $2} --json url,mergeStateStatus -q '[.url, .mergeStateStatus] | @tsv' 2>/dev/null) || return 1
-  url=${info%%$'\t'*} state=${info#*$'\t'}
-  [[ $state == (BLOCKED|BEHIND) ]] || return 1
+  local info url state base repo
+  _gh_pr_queue=0
+  info=$(gh pr view $1 ${2:+-R $2} --json url,mergeStateStatus,baseRefName -q '[.url, .mergeStateStatus, .baseRefName] | @tsv' 2>/dev/null) || return 1
+  url=${info%%$'\t'*} info=${info#*$'\t'}
+  state=${info%%$'\t'*} base=${info#*$'\t'}
   [[ $url =~ '^https://[^/]+/([^/]+/[^/]+)/pull/' ]] || return 1
-  [[ $(gh api repos/$match[1] -q '.allow_auto_merge // false' 2>/dev/null) == true ]] || return 1
+  repo=$match[1]
+  if [[ $(gh api repos/$repo/rules/branches/$base -q 'any(.[]; .type == "merge_queue")' 2>/dev/null) == true ]]; then
+    _gh_pr_queue=1 REPLY=$state
+    return 0
+  fi
+  [[ $state == (BLOCKED|BEHIND) ]] || return 1
+  [[ $(gh api repos/$repo -q '.allow_auto_merge // false' 2>/dev/null) == true ]] || return 1
   REPLY=$state
+}
+# _gh_pr_queue_state <pr> [repo]: prints one line about the PR's place in the
+# merge queue: "queued<TAB>position<TAB>state<TAB>eta-seconds", "auto" (auto-merge
+# on, not queued) or "none".
+_gh_pr_queue_state() {
+  local url
+  url=$(gh pr view $1 ${2:+-R $2} --json url -q .url 2>/dev/null) || return 1
+  [[ $url =~ '^https://[^/]+/([^/]+)/([^/]+)/pull/([0-9]+)' ]] || return 1
+  gh api graphql -f o=$match[1] -f r=$match[2] -F n=$match[3] \
+    -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){autoMergeRequest{enabledAt} mergeQueueEntry{position state estimatedTimeToMerge}}}}' \
+    --jq '.data.repository.pullRequest | if .mergeQueueEntry then "queued\t\(.mergeQueueEntry.position)\t\(.mergeQueueEntry.state)\t\(.mergeQueueEntry.estimatedTimeToMerge // "")" elif .autoMergeRequest then "auto" else "none" end'
+}
+# _gh_pr_arg_or_pick <prompt> [args]: resolve the PR for gpqs/gpdq into REPLY:
+# the first non-flag arg, else this branch's PR, else the picker. -R/--repo
+# <owner/repo> sets the caller's `repo` variable (declare it local).
+_gh_pr_arg_or_pick() {
+  local prompt=$1 a
+  local -i i
+  shift
+  REPLY= repo=
+  for (( i = 1; i <= $#; i++ )); do
+    a=${@[i]}
+    case $a in
+      -R|--repo) repo=${@[i+1]-}; (( i++ )) ;;
+      -R?*) repo=${a#-R} ;;
+      --repo=*) repo=${a#--repo=} ;;
+      -*) ;;
+      *) [[ -n $REPLY ]] || REPLY=${a#\#} ;;
+    esac
+  done
+  [[ -n $REPLY ]] && return 0
+  REPLY=$(_gh_pr_current)
+  [[ -n $REPLY ]] && return 0
+  [[ -t 1 ]] && (( $+commands[fzf] )) || { print -u2 "this branch has no open PR"; return 1 }
+  REPLY=$(_gh_pr_pick $prompt '') || return 1
+}
+# gpqs: where a PR sits in the merge queue.
+#: gpqs [pr] -- merge queue status of a PR (position, state, ETA); bare, this branch's PR, else pick one
+gpqs() {
+  local n out kind pos st eta repo
+  _gh_pr_arg_or_pick 'PR queue> ' "$@" || return 1
+  n=$REPLY
+  out=$(_gh_pr_queue_state $n $repo) || { print -u2 "gpqs: cannot read #$n"; return 1 }
+  IFS=$'\t' read -r kind pos st eta <<<"$out"
+  case $kind in
+    queued) print -r -- "#$n is in the merge queue: position $pos, $st${eta:+, about $(( (eta + 59) / 60 )) min to merge}" ;;
+    auto) print -r -- "#$n has auto-merge on and is not in the queue yet (waiting on checks or reviews)" ;;
+    *) print -r -- "#$n is not queued and has no auto-merge" ;;
+  esac
+}
+# gpdq: take a PR out of the merge queue / turn off its auto-merge.
+#: gpdq [pr] -- remove a PR from the merge queue / turn off auto-merge; bare, this branch's PR, else pick one
+gpdq() {
+  local n out kind repo
+  _gh_pr_arg_or_pick 'PR dequeue> ' "$@" || return 1
+  n=$REPLY
+  gh pr merge $n --disable-auto ${repo:+-R $repo} || return 1
+  out=$(_gh_pr_queue_state $n $repo) && kind=${out%%$'\t'*}
+  if [[ $kind == queued ]]; then
+    print -u2 "gpdq: #$n is still in the merge queue (auto-merge is off, but gh cannot dequeue it); remove it on the PR page"
+    return 1
+  fi
 }
 # gpx: close a PR and delete its branch. The PR is the first non-flag arg
 # (number/URL/branch), else the current branch's open PR. Always confirms first
@@ -577,7 +668,7 @@ grv() {
   out=$(gh run view "$run_id" --log 2>/dev/null)
   if [[ -n "$out" ]]; then print -r -- "$out" | _page; else _gh_paged run view "$run_id"; fi
 }
-#: grl [pr] [list args] -- workflow runs of the PR's (or this branch's) branch (paged; gpr is the same)
+#: grl [pr] [list args] -- workflow runs of the PR's (or this branch's) branch (paged)
 unalias grl gjl 2>/dev/null
 grl() {
   local ref="" branch
@@ -605,7 +696,7 @@ grs() {
 # naming a PR (or -R/--repo) pass straight to gh. Bare or flag-only, they act on
 # this branch's open PR; with none (a main checkout), on a terminal with fzf,
 # pick an open PR first (same rows as gps) and run on that. Otherwise plain gh.
-unalias gpv gpw gpe gpr gprd gpma gpc gpa gprv gpu gpdn 2>/dev/null
+unalias gpv gpw gpe gpr gprd gpma gpc gpa gpu gpdn 2>/dev/null
 _gh_pr_cmd() {
   local sub=$1 n a
   local -a gh_cmd=(gh)
@@ -636,10 +727,22 @@ gpb() { gh pr view --web 2>/dev/null || gh pr create --web; }
 gpe() { _gh_pr_cmd edit "$@" }
 #: gprd [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick one
 gprd() { _gh_pr_cmd ready "$@" }
-#: gpr [pr] [list args] -- workflow runs of a PR (same as grl)
-gpr() { grl "$@" }
+#: gpr [pr] -- review a PR (approve, comment or request changes); bare, this branch's PR, else pick one
+gpr() { _gh_pr_cmd review "$@" }
 #: gpma [pr] -- turn on squash auto-merge, delete the branch after; bare, this branch's PR, else pick one
-gpma() { _gh_pr_cmd "merge --squash --auto --delete-branch" "$@" }
+gpma() {
+  local n a
+  local -a rest
+  for a in "$@"; do
+    if [[ -z $n && $a != -* ]]; then n=${a#\#}; else rest+=("$a"); fi
+  done
+  [[ -n $n ]] || n=$(_gh_pr_current)
+  if [[ -z $n ]]; then
+    [[ -t 1 ]] && (( $+commands[fzf] )) || { print -u2 "gpma: this branch has no open PR"; return 1 }
+    n=$(_gh_pr_pick 'PR automerge> ' '') || return
+  fi
+  _gh_pr_automerge $n "${rest[@]}"
+}
 #: gplm -- your open PRs
 alias gplm="gh pr list --author @me"
 #: gpq -- PRs waiting on your review
@@ -648,8 +751,6 @@ alias gpq="gh pr list --search 'review-requested:@me'"
 gpc() { _gh_pr_cmd comment "$@" }
 #: gpa [pr] -- approve a PR; bare, this branch's PR, else pick one
 gpa() { _gh_pr_cmd "review --approve" "$@" }
-#: gprv [pr] -- review a PR (approve, comment or request changes); bare, this branch's PR, else pick one
-gprv() { _gh_pr_cmd review "$@" }
 #: gpu [pr] -- update the PR branch from its base; bare, this branch's PR, else pick one
 gpu() { _gh_pr_cmd update-branch "$@" }
 #: gpdn [pr] -- names of the files a PR changes; bare, this branch's PR, else pick one
@@ -1398,11 +1499,34 @@ gwo() {
 }
 
 # gcm: cd to the repo's main checkout (the first entry in git worktree list),
-# whatever branch it is on.
-#: gcm -- cd to the main checkout
+# then check out the default branch there. If the checkout fails (usually a
+# dirty tree), stash the changes (untracked included) and retry; if it still
+# fails, put the stash back and say so.
+#: gcm -- cd to the main checkout and check out its default branch (stashing if needed)
 unalias gcm 2>/dev/null
 gcm() {
-  _cd_branch_wt "main checkout" "$(git worktree list --porcelain | awk 'NR==1{print substr($0,10); exit}')"
+  local dir def cur
+  dir=$(git worktree list --porcelain | awk 'NR==1{print substr($0,10); exit}')
+  _cd_branch_wt "main checkout" "$dir" || return
+  def=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)
+  def=${def#origin/}
+  if [[ -z $def ]]; then
+    for def in main master; do git show-ref --verify --quiet refs/heads/$def && break; def=; done
+  fi
+  [[ -n $def ]] || { print -u2 "gcm: cannot tell the default branch"; return 1 }
+  cur=$(git branch --show-current)
+  [[ $cur == $def ]] && return 0
+  git checkout --quiet $def 2>/dev/null && { echo "checked out $def"; return 0 }
+  if [[ -z $(git status --porcelain) ]]; then
+    print -u2 "gcm: cannot check out $def (see git checkout $def)"; return 1
+  fi
+  git stash push --include-untracked --quiet -m "gcm: auto-stash from ${cur:-detached HEAD}" || return 1
+  if git checkout --quiet $def; then
+    echo "checked out $def (stashed changes from ${cur:-detached HEAD}, see git stash list)"
+  else
+    git stash pop --quiet
+    print -u2 "gcm: cannot check out $def; changes restored"; return 1
+  fi
 }
 
 # gwr: git worktree remove. With args, passes them straight through (so

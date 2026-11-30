@@ -433,8 +433,9 @@ zm() {
       print -r -- "gh $*" >>"$HOME/gh-calls"
       case "$1 $2" in
         "pr view") [[ $* == *mergeStateStatus* ]] \
-          && print -r -- "https://github.com/o/r/pull/7	${STATE-BLOCKED}" || print 7 ;;
+          && print -r -- "https://github.com/o/r/pull/7	${STATE-BLOCKED}	main" || print 7 ;;
         "api repos/o/r") print -r -- "${AUTO-false}" ;;
+        "api repos/o/r/rules/branches/main") print -r -- "${QUEUE-false}" ;;
       esac
     }
     '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
@@ -701,4 +702,57 @@ zc() {
   [ "$output" = "claude --model opus /code-review high 9 focus on auth" ]
   run zc 'crv'
   [ "$output" = "claude --model opus /code-review high" ]
+}
+
+@test "gpma and the popup automerge drop --delete-branch when the repo has a merge queue" {
+  run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $2 == merge && $* == *--delete-branch* ]] && { print -u2 "X Cannot use -d or --delete-branch when merge queue enabled"; return 1 }; [[ $2 == view ]] && print 7; return 0 }; gpma </dev/null; gpma 9 -R o/r </dev/null; cat "$HOME/gh-calls"'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gh pr merge 7 --squash --auto --delete-branch"* ]]
+  [[ "$output" == *"gh pr merge 7 --squash --auto"$'\n'* ]]
+  [[ "$output" == *"gh pr merge 9 --squash --auto -R o/r"* ]]
+}
+
+@test "gpm adds to the merge queue in any merge state when the base branch has one" {
+  QUEUE=true STATE=CLEAN run zm 'gpm 7 </dev/null; cat "$HOME/gh-calls"'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Adding #7 to the merge queue (merge state CLEAN)"* ]]
+  [[ "$output" == *"gh pr merge 7 --squash --auto"* ]]
+}
+
+@test "gpqs reports queue position, auto-merge waiting, or neither" {
+  local g='gh() { case "$1 $2" in "pr view") print "https://github.com/o/r/pull/7" ;; "api graphql") print -r -- "$OUT" ;; esac }; '
+  OUT=$'queued\t2\tAWAITING_CHECKS\t300' run zm "$g"'gpqs 7'
+  [[ "$output" == *"#7 is in the merge queue: position 2, AWAITING_CHECKS, about 5 min to merge"* ]]
+  OUT=auto run zm "$g"'gpqs 7'
+  [[ "$output" == *"#7 has auto-merge on and is not in the queue yet"* ]]
+  OUT=none run zm "$g"'gpqs 7'
+  [[ "$output" == *"#7 is not queued and has no auto-merge"* ]]
+}
+
+@test "gpdq disables auto-merge and warns when the PR is still queued" {
+  local g='gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; case "$1 $2" in "pr view") print "https://github.com/o/r/pull/7" ;; "api graphql") print -r -- "$OUT" ;; esac }; '
+  OUT=none run zm "$g"'gpdq 7 -R o/r; cat "$HOME/gh-calls"'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gh pr merge 7 --disable-auto -R o/r"* ]]
+  OUT=$'queued\t1\tMERGEABLE\t' run zm "$g"'gpdq 7'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"still in the merge queue"* ]]
+}
+
+# gcm with real git: cd to the main checkout and put the default branch on it
+@test "gcm checks out main in the main checkout, stashing a dirty tree when it must" {
+  local r=$BATS_TEST_TMPDIR/repo
+  git init -q -b main "$r"
+  git -C "$r" -c user.email=a@b -c user.name=a commit -q --allow-empty -m i
+  git -C "$r" checkout -q -b feat
+  echo x >"$r/f"
+  git -C "$r" add f
+  git -C "$r" -c user.email=a@b -c user.name=a commit -q -m f
+  echo dirty >>"$r/f"
+  echo u >"$r/untracked"
+  run zsh -fc 'source "$0"; cd "$1" && gcm && git branch --show-current && git stash list' "$BATS_TEST_DIRNAME/../.zsh_aliases" "$r"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"checked out main"* ]]
+  [[ "$output" == *"gcm: auto-stash from feat"* ]]
+  [ -z "$(git -C "$r" status --porcelain)" ]
 }
