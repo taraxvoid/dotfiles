@@ -1,7 +1,7 @@
 [tools]
 # every tool is pinned to an exact version; bump on purpose (or via Renovate)
 node = "26.10.0"
-pnpm = "12.8.1"
+pnpm = "12.23.0"
 aube = "2.11.0"
 difftastic = "0.72.0"
 gh = "2.106.0"
