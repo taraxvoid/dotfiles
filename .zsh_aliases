@@ -866,12 +866,14 @@ gds() {
 #: gdv [id] -- status history of a deployment (state, description, log url); bare on a terminal, an fzf picker
 unalias gdv 2>/dev/null
 gdv() {
-  local id=${1:-}
+  local id=${1:-} rows
   if [[ -z $id ]]; then
     if [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
       print -u2 "usage: gdv <deployment-id>"; return 1
     fi
-    id=$(_gd_pick 'deploy> ' "$(_gd_rows '' 100)") && [[ -n $id ]] || return 1
+    rows=$(_gd_rows '' 100) || return
+    [[ -n $rows ]] || { print "No deployments."; return }
+    id=$(_gd_pick 'deploy> ' "$rows") && [[ -n $id ]] || return 1
   fi
   _gd_history '{owner}/{repo}' $id | _page
 }
