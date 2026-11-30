@@ -65,8 +65,8 @@ alias gdm="git diff main"
 #: gl -- git log, last 5 commits
 alias gl="git log -5"
 alias lg="lazygit"
-#: grs -- git restore --staged - unstage staged files
-alias grs="git restore --staged ."
+#: gru -- git restore --staged - unstage staged files
+alias gru="git restore --staged ."
 #: gra -- git restore . - THROW AWAY unstaged changes
 alias gra="git restore ."
 #: grb -- git rebase
@@ -360,8 +360,6 @@ _gh_pr_act() {
 alias ga="git add ."
 #: gci -- git commit
 alias gci="git commit"
-#: grl -- list recent workflow runs
-alias grl="gh run list"
 _gh_rerun_failed_branch() {
   local branch run_id
   branch=$(git branch --show-current)
@@ -520,15 +518,16 @@ alias gfm="git fetch --all && git merge origin/main"
 alias gfn="git fetch --all && git merge origin/next"
 
 # Resolve the databaseId of a PR's most recent run (current branch, or pass
-# a PR number/branch). 
+# a PR number/branch). A second arg adds a `gh run list --status` filter.
 _gh_pr_run_id() {
-  local ref="${1:-}"
+  local ref="${1:-}" status=()
+  [[ -n ${2:-} ]] && status=(--status "$2")
   if [[ -n "$ref" ]]; then
     ref=$(gh pr view "$ref" --json headRefName -q .headRefName) || return 1
   else
     ref=$(git branch --show-current)
   fi
-  gh run list --branch "$ref" --limit 1 --json databaseId -q '.[0].databaseId'
+  gh run list --branch "$ref" "${status[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
 # Stream live job output for a PR's most recent run (current branch, or pass
@@ -558,19 +557,14 @@ gjw() {
 # Falls back to the annotated run summary when there's no log to fetch (e.g.
 # the run succeeded, so --log-failed has nothing to print, or it failed
 # before any job ran, like a workflow-syntax error).
-#: gjf [pr] -- failed-step logs of the PR's latest run
+#: gjf [pr] -- failed-step logs of the PR's (or this branch's) latest failed run (same run grf reruns)
 unalias gjf 2>/dev/null
 gjf() {
-  local ref="${1:-}" run_id conclusion
-  run_id=$(_gh_pr_run_id "$ref") || return 1
+  local ref="${1:-}" run_id
+  run_id=$(_gh_pr_run_id "$ref" failure) || return 1
   if [[ -z "$run_id" ]]; then
-    echo "no runs found for branch ${ref:-$(git branch --show-current)}" >&2
+    echo "no failed runs found for branch ${ref:-$(git branch --show-current)}" >&2
     return 1
-  fi
-  conclusion=$(gh run view "$run_id" --json conclusion -q .conclusion)
-  if [[ "$conclusion" != "failure" ]]; then
-    _gh_paged run view "$run_id"
-    return
   fi
   local out
   out=$(gh run view "$run_id" --log-failed 2>/dev/null)
@@ -598,8 +592,26 @@ gjv() { _gj_view "$@"; }
 #: gjr [pr] -- full log of every job in the PR's latest run
 unalias gjr 2>/dev/null
 gjr() { _gj_view "${1:-}" --log; }
-#: gjl [list args] -- list recent workflow runs (gh run list)
-alias gjl="gh run list"
+#: gjl [list args] -- list recent workflow runs (gh run list, paged; grl is the same)
+unalias gjl grl 2>/dev/null
+gjl() { _gh_paged run list "$@"; }
+alias grl=gjl
+#: grv [pr] -- view the PR's (or this branch's) latest workflow run (same as gjv)
+unalias grv 2>/dev/null
+grv() { gjv "$@"; }
+#: grs [pr] -- short status of the last 5 runs on the PR (or this branch)
+unalias grs 2>/dev/null
+grs() {
+  local ref="${1:-}"
+  if [[ -n "$ref" ]]; then
+    ref=$(gh pr view "$ref" --json headRefName -q .headRefName) || return 1
+  else
+    ref=$(git branch --show-current)
+  fi
+  gh run list --branch "$ref" --limit 5 --json status,conclusion,workflowName,event,createdAt \
+    -q '.[] | [(if .status == "completed" then .conclusion else .status end), .workflowName, .event, .createdAt] | @tsv' \
+    | column -t -s $'\t'
+}
 # grw predates the gj* family; keep it as an alias of gjw
 alias grw=gjw
 
