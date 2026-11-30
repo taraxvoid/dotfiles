@@ -11,7 +11,7 @@ usage = "6.12.1" # mise's completions call it at tab time
 # absent: they come from their vendor installers (install.sh), and a mise copy would
 # shadow them silently in projects that don't pin a version.
 "aqua:neovim/neovim" = "0.12.6"
-fzf = "0.74.4"
+fzf = "0.75.0"
 ripgrep = "15.2.0"
 zoxide = "0.10.0"
 just = "1.58.0"
