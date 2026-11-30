@@ -334,9 +334,9 @@ _gh_pr_rerun_failed() {
 # queue or the repo's "delete head branches" setting handles cleanup).
 _gh_pr_automerge() {
   local out
-  out=$(gh pr merge $1 --squash --auto --delete-branch 2>&1) && { [[ -z $out ]] || print -r -- $out; return 0 }
+  out=$(gh pr merge $1 --squash --auto --delete-branch "${@:2}" 2>&1) && { [[ -z $out ]] || print -r -- $out; return 0 }
   if [[ $out == *"merge queue"* ]]; then
-    gh pr merge $1 --squash --auto
+    gh pr merge $1 --squash --auto "${@:2}"
   else
     print -ru2 -- $out; return 1
   fi
@@ -652,7 +652,19 @@ gprd() { _gh_pr_cmd ready "$@" }
 #: gpr [pr] [list args] -- workflow runs of a PR (same as grl)
 gpr() { grl "$@" }
 #: gpma [pr] -- turn on squash auto-merge, delete the branch after; bare, this branch's PR, else pick one
-gpma() { _gh_pr_cmd "merge --squash --auto --delete-branch" "$@" }
+gpma() {
+  local n a
+  local -a rest
+  for a in "$@"; do
+    if [[ -z $n && $a != -* ]]; then n=${a#\#}; else rest+=("$a"); fi
+  done
+  [[ -n $n ]] || n=$(_gh_pr_current)
+  if [[ -z $n ]]; then
+    [[ -t 1 ]] && (( $+commands[fzf] )) || { print -u2 "gpma: this branch has no open PR"; return 1 }
+    n=$(_gh_pr_pick 'PR automerge> ' '') || return
+  fi
+  _gh_pr_automerge $n "${rest[@]}"
+}
 #: gplm -- your open PRs
 alias gplm="gh pr list --author @me"
 #: gpq -- PRs waiting on your review

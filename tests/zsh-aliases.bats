@@ -703,6 +703,14 @@ zc() {
   [ "$output" = "claude --model opus /code-review high" ]
 }
 
+@test "gpma and the popup automerge drop --delete-branch when the repo has a merge queue" {
+  run zm 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls"; [[ $2 == merge && $* == *--delete-branch* ]] && { print -u2 "X Cannot use -d or --delete-branch when merge queue enabled"; return 1 }; [[ $2 == view ]] && print 7; return 0 }; gpma </dev/null; gpma 9 -R o/r </dev/null; cat "$HOME/gh-calls"'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gh pr merge 7 --squash --auto --delete-branch"* ]]
+  [[ "$output" == *"gh pr merge 7 --squash --auto"$'\n'* ]]
+  [[ "$output" == *"gh pr merge 9 --squash --auto -R o/r"* ]]
+}
+
 # gcm with real git: cd to the main checkout and put the default branch on it
 @test "gcm checks out main in the main checkout, stashing a dirty tree when it must" {
   local r=$BATS_TEST_TMPDIR/repo
