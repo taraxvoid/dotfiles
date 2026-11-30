@@ -520,14 +520,14 @@ alias gfn="git fetch --all && git merge origin/next"
 # Resolve the databaseId of a PR's most recent run (current branch, or pass
 # a PR number/branch). A second arg adds a `gh run list --status` filter.
 _gh_pr_run_id() {
-  local ref="${1:-}" status=()
-  [[ -n ${2:-} ]] && status=(--status "$2")
+  local ref="${1:-}" filter=()
+  [[ -n ${2:-} ]] && filter=(--status "$2")
   if [[ -n "$ref" ]]; then
     ref=$(gh pr view "$ref" --json headRefName -q .headRefName) || return 1
   else
     ref=$(git branch --show-current)
   fi
-  gh run list --branch "$ref" "${status[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
+  gh run list --branch "$ref" "${filter[@]}" --limit 1 --json databaseId -q '.[0].databaseId'
 }
 
 # Stream live job output for a PR's most recent run (current branch, or pass
