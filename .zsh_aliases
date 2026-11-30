@@ -668,7 +668,7 @@ grv() {
   out=$(gh run view "$run_id" --log 2>/dev/null)
   if [[ -n "$out" ]]; then print -r -- "$out" | _page; else _gh_paged run view "$run_id"; fi
 }
-#: grl [pr] [list args] -- workflow runs of the PR's (or this branch's) branch (paged; gpr is the same)
+#: grl [pr] [list args] -- workflow runs of the PR's (or this branch's) branch (paged)
 unalias grl gjl 2>/dev/null
 grl() {
   local ref="" branch
@@ -696,7 +696,7 @@ grs() {
 # naming a PR (or -R/--repo) pass straight to gh. Bare or flag-only, they act on
 # this branch's open PR; with none (a main checkout), on a terminal with fzf,
 # pick an open PR first (same rows as gps) and run on that. Otherwise plain gh.
-unalias gpv gpw gpe gpr gprd gpma gpc gpa gprv gpu gpdn 2>/dev/null
+unalias gpv gpw gpe gpr gprd gpma gpc gpa gpu gpdn 2>/dev/null
 _gh_pr_cmd() {
   local sub=$1 n a
   local -a gh_cmd=(gh)
@@ -727,8 +727,8 @@ gpb() { gh pr view --web 2>/dev/null || gh pr create --web; }
 gpe() { _gh_pr_cmd edit "$@" }
 #: gprd [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick one
 gprd() { _gh_pr_cmd ready "$@" }
-#: gpr [pr] [list args] -- workflow runs of a PR (same as grl)
-gpr() { grl "$@" }
+#: gpr [pr] -- review a PR (approve, comment or request changes); bare, this branch's PR, else pick one
+gpr() { _gh_pr_cmd review "$@" }
 #: gpma [pr] -- turn on squash auto-merge, delete the branch after; bare, this branch's PR, else pick one
 gpma() {
   local n a
@@ -751,8 +751,6 @@ alias gpq="gh pr list --search 'review-requested:@me'"
 gpc() { _gh_pr_cmd comment "$@" }
 #: gpa [pr] -- approve a PR; bare, this branch's PR, else pick one
 gpa() { _gh_pr_cmd "review --approve" "$@" }
-#: gprv [pr] -- review a PR (approve, comment or request changes); bare, this branch's PR, else pick one
-gprv() { _gh_pr_cmd review "$@" }
 #: gpu [pr] -- update the PR branch from its base; bare, this branch's PR, else pick one
 gpu() { _gh_pr_cmd update-branch "$@" }
 #: gpdn [pr] -- names of the files a PR changes; bare, this branch's PR, else pick one
