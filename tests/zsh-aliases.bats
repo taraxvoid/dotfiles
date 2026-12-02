@@ -755,3 +755,9 @@ zc() {
   [[ "$output" == *"gcm: auto-stash from feat"* ]]
   [ -z "$(git -C "$r" status --porcelain)" ]
 }
+
+@test "gpb opens a PR in the browser, never the create page" {
+  run z 'gh() { print -r -- "gh $*" }; gpb 7; gpb'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'gh pr view --web 7\ngh pr view --web' ]
+}
