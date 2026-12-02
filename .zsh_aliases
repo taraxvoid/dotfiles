@@ -69,6 +69,8 @@ alias lg="lazygit"
 alias gru="git restore --staged ."
 #: gra -- git restore . - THROW AWAY unstaged changes
 alias gra="git restore ."
+#: gbb -- git rebase
+alias gbb="git rebase"
 
 
 # y [dir]: yazi, then cd to wherever it was left (q; Q quits without moving)
