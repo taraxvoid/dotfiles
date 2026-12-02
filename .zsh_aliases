@@ -69,8 +69,6 @@ alias lg="lazygit"
 alias gru="git restore --staged ."
 #: gra -- git restore . - THROW AWAY unstaged changes
 alias gra="git restore ."
-#: grb -- git rebase
-alias grb="git rebase"
 
 
 # y [dir]: yazi, then cd to wherever it was left (q; Q quits without moving)
@@ -680,6 +678,33 @@ grl() {
   if [[ ${1:-} == (<->|\#<->|http(|s)://*) ]]; then ref=$1; shift; fi
   branch=$(_gh_pr_branch "$ref") || return 1
   if [[ -n $branch ]]; then _gh_paged run list --branch "$branch" "$@"; else _gh_paged run list "$@"; fi
+}
+# grb: pick one of the runs grl lists (newest first, so enter opens the latest)
+# and open it in the browser. No terminal or no fzf: open the latest run.
+#: grb [pr] [list args] -- open a run of the PR's (or this branch's) branch in the browser; pick it on a terminal, else the latest
+unalias grb 2>/dev/null
+grb() {
+  local ref="" branch rows pick id
+  local -a filter
+  if [[ ${1:-} == (<->|\#<->|http(|s)://*) ]]; then ref=$1; shift; fi
+  branch=$(_gh_pr_branch "$ref") || return 1
+  [[ -n $branch ]] && filter=(--branch "$branch")
+  if [[ ! -t 1 ]] || (( ! $+commands[fzf] )); then
+    id=$(gh run list "${filter[@]}" "$@" --limit 1 --json databaseId -q '.[0].databaseId') || return 1
+  else
+    rows=$(gh run list "${filter[@]}" --limit 30 "$@" \
+      --json databaseId,status,conclusion,workflowName,event,createdAt,displayTitle \
+      -q '.[] | [(.databaseId | tostring), (if .status == "completed" then .conclusion else .status end),
+        .workflowName, .event, (.createdAt[0:16] | sub("T"; " ")), .displayTitle] | @tsv') || return 1
+    if [[ -n $rows ]]; then
+      pick=$(print -r -- "$rows" | column -t -s $'\t' \
+        | fzf --with-nth=2.. --prompt='run browse> ' --header='enter: open in browser' \
+          --preview='gh run view {1}' --preview-window=down,60%) || return 1
+      id=${pick%% *}
+    fi
+  fi
+  [[ -n $id ]] || { print -u2 -- "no runs found${branch:+ for branch $branch}"; return 1 }
+  gh run view "$id" --web
 }
 #: grs [pr] -- short status of the last 5 runs on the PR (or this branch)
 unalias grs 2>/dev/null

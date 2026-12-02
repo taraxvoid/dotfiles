@@ -755,3 +755,40 @@ zc() {
   [[ "$output" == *"gcm: auto-stash from feat"* ]]
   [ -z "$(git -C "$r" status --porcelain)" ]
 }
+
+# gr <code>: run code in zsh with the aliases loaded, gh stubbed to log its args
+# and answer run list with $RUN_ID, PR views with branch pr-branch
+gr() {
+  zsh -fc '
+    gh() {
+      print -r -- "gh $*" >>"$HOME/gh-calls"
+      case "$1 $2" in
+        "pr view") print pr-branch ;;
+        "run list") print -r -- "${RUN_ID:-}" ;;
+      esac
+    }
+    git() { print this-branch }
+    source "$0"
+    '"$1" "$BATS_TEST_DIRNAME/../.zsh_aliases"
+}
+
+@test "grb off a terminal opens this branch's latest run in the browser" {
+  RUN_ID=77 run gr 'grb </dev/null | cat'
+  [ "$status" -eq 0 ]
+  grep -q -- 'run list --branch this-branch --limit 1' "$HOME/gh-calls"
+  grep -qx -- 'gh run view 77 --web' "$HOME/gh-calls"
+}
+
+@test "grb takes a PR number and passes list args through" {
+  RUN_ID=5 run gr 'grb 42 --workflow ci.yml | cat'
+  [ "$status" -eq 0 ]
+  grep -q -- 'run list --branch pr-branch --workflow ci.yml' "$HOME/gh-calls"
+  grep -qx -- 'gh run view 5 --web' "$HOME/gh-calls"
+}
+
+@test "grb says so when the branch has no runs" {
+  run gr 'grb >/dev/null'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no runs found for branch this-branch"* ]]
+  ! grep -q -- '--web' "$HOME/gh-calls"
+}
