@@ -26,7 +26,7 @@ dot=$(readlink "$HOME/.dotfiles" 2>/dev/null || true)
 if [ ! -d "$HOME/.dotfiles" ]; then
   warn "$HOME/.dotfiles does not resolve${dot:+ (points at $dot)}: every linked hook and script is broken"
 elif [[ $dot == "$HOME"/worktrees/* ]]; then
-  warn "$HOME/.dotfiles points at a worktree ($dot); cleaning it breaks every hook. Repoint: ln -sfn $HOME/projects/personal/dotfiles $HOME/.dotfiles"
+  warn "$HOME/.dotfiles points at a worktree ($dot); cleaning it breaks every hook. Repoint it at the main checkout: ln -sfn <main checkout> $HOME/.dotfiles"
 fi
 
 [ -f "$HOME/.claude/CLAUDE.md" ] ||
