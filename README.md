@@ -214,21 +214,31 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   hook itself, inside `srt` (sandbox-runtime) with the rules of Claude's sandbox
   read from `~/.claude/settings.json`, the worktree and a fresh `TMPDIR` writable,
   and git's usual arguments and stdin. A failing hook blocks the push with its
-  output; a passing one (or none) gets the call rewritten to
-  `git push --no-verify ...`, so git doesn't run the hook again unsandboxed (it
-  would run lefthook, `lefthook.yml` and project code from the worktree). A push
-  that already says `--no-verify` is still checked, unless that commit already
-  passed for that remote branch (passes are recorded in
-  `~/.cache/claude-push-checks`, outside the sandbox's reach): auto mode makes
-  Claude re-issue a rewritten call, and that shouldn't run the checks twice. A
-  missing `srt` blocks, and any error in the hook script blocks rather than
+  output. A pass is recorded per commit in `~/.cache/claude-push-checks`
+  (outside the sandbox's reach) and the push runs exactly as Claude wrote it.
+  git must not run the repo's hook again unsandboxed (it would run lefthook,
+  `lefthook.yml` and project code from the worktree), and it doesn't: the
+  fragment's `gitConfig` sets `core.hooksPath` for every git Claude starts (a
+  `GIT_CONFIG_*` entry in settings `env`) to `.claude/git-hooks`, whose
+  `git-hook-dispatch.sh` passes pre-push on that record instead of running the
+  repo's hook, and fails a push whose commit has none. Its other client hooks
+  forward to the repo's own (`core.hooksPath` or `.git/hooks`), which run in the
+  same sandbox as the git command that fired them; `reference-transaction` and
+  `post-index-change` are left out, so an unsandboxed push or fetch never runs a
+  repo's copy. Earlier this hook rewrote the call to `git push --no-verify`, but
+  auto mode can't review a rewritten call and makes Claude re-issue it, and
+  models refused to type `--no-verify` themselves. That rewrite is now only the
+  fallback for when git wouldn't run the dispatcher (settings not merged yet). A
+  push that already says `--no-verify` is still checked, unless that commit
+  already passed. A missing `srt` blocks, and any error in the hook script blocks rather than
   letting git run the hook. The hook runs with `LEFTHOOK_EXCLUDE=ci` (added to
   any value already set): CI owns the full test gate, so a repo tags heavy or
   host-dependent lefthook jobs `tags: [ci]` and the sandboxed check skips them
   (your own pushes still run them). A failure leads with the lines that look like
   failures, notes permission errors that may be the sandbox, shows the last 40
   lines, and saves the full log to `~/.cache/claude-push-checks/failed-<repo>.log`.
-  Override with `CLAUDE_ALLOW_PUSH_HOOKS=1` (git runs the hook unsandboxed).
+  Override with `CLAUDE_ALLOW_PUSH_HOOKS=1` (the dispatcher runs the repo's hook,
+  unsandboxed).
 - `git-remote-guard.sh` (PreToolUse on `git push|fetch|ls-remote`) blocks the call
   unless git would read its config only from the expected files. The sandbox
   protects `.git/config` and `.git/hooks`, but a worktree's `.git` file and its

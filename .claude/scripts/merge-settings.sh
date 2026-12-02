@@ -10,7 +10,8 @@
 # its commands is already registered there (that hook then takes the fragment
 # hook's fields, such as a new timeout), permissions.allow, permissions.deny and permissions.ask rules
 # missing from settings are appended, the fragment's obsolete.excludedCommands and
-# obsolete.allowWrite entries (once added, now unsafe) are removed, and every other
+# obsolete.allowWrite entries (once added, now unsafe) are removed, the fragment's
+# gitConfig entries become GIT_CONFIG_* env vars (see below), and every other
 # key is left alone.
 # Backs settings.json up to settings.json.bak.<timestamp> before changing it and
 # does nothing when it is already up to date, so re-running is safe.
@@ -44,6 +45,16 @@ new=$(jq --slurpfile f "$frag" '
       .sandbox.excludedCommands -= $frag.obsolete.excludedCommands else . end)
   | (if $frag.obsolete.allowWrite and .sandbox.filesystem.allowWrite then
       .sandbox.filesystem.allowWrite -= $frag.obsolete.allowWrite else . end)
+  # gitConfig {key: value}: git config for every git Claude runs, as GIT_CONFIG_*
+  # env entries. A key already there gets the fragment value; a new one is
+  # appended after the existing entries.
+  | reduce (($frag.gitConfig // {}) | to_entries[]) as $g (.;
+      (.env // {}) as $env
+      | (($env.GIT_CONFIG_COUNT // "0") | tonumber) as $n
+      | ([range(0; $n) | select($env["GIT_CONFIG_KEY_\(.)"] == $g.key)] | first) as $i
+      | if $i != null then .env["GIT_CONFIG_VALUE_\($i)"] = $g.value
+        else .env["GIT_CONFIG_KEY_\($n)"] = $g.key | .env["GIT_CONFIG_VALUE_\($n)"] = $g.value
+          | .env.GIT_CONFIG_COUNT = "\($n + 1)" end)
   | reduce ("allow", "deny", "ask") as $k (.; if $frag.permissions[$k] then .permissions[$k] = (reduce $frag.permissions[$k][] as $d
       (.permissions[$k] // []; if any(.[]; . == $d) then . else . + [$d] end)) else . end)
   | .hooks = (reduce (($frag.hooks // {}) | to_entries[]) as $e (.hooks // {};

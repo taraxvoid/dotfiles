@@ -6,7 +6,7 @@ setup() {
 hook() { jq -cn --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c, description: "d"}}' | git-push-no-verify.sh; }
 rewritten() { jq -r '.hookSpecificOutput.updatedInput.command' <<<"$output"; }
 
-@test "adds --no-verify right after git push" {
+@test "fallback without the dispatcher: adds --no-verify right after git push" {
   run hook "git push"
   [ "$status" -eq 0 ] && [ "$(rewritten)" = "git push --no-verify" ]
   run hook "git push -u origin worktree-1-x"
@@ -145,7 +145,7 @@ setup_srt() {
   [ "$status" -eq 2 ] && [[ $output == *hook-says-no* ]]
 }
 
-@test "a commit that already passed is not checked again (auto mode re-issue)" {
+@test "a commit that already passed is not checked again" {
   setup_srt
   wt=$(repo_with_hook 0)
   run in_repo "git push" "$wt"
@@ -169,4 +169,88 @@ setup_srt() {
 @test "escape hatch" {
   CLAUDE_ALLOW_PUSH_HOOKS=1 run hook "git push"
   [ "$status" -eq 0 ] && [ -z "$output" ]
+}
+
+# with_dispatcher: Claude's settings env, pointing core.hooksPath at the dispatcher
+with_dispatcher() {
+  export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false \
+    GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=$BATS_TEST_DIRNAME/../.claude/git-hooks
+}
+
+@test "with the dispatcher set: checks, then leaves the push as written, and git skips the repo hook" {
+  setup_srt
+  wt=$(repo_with_hook 0)
+  with_dispatcher
+  run in_repo "git push" "$wt"
+  [ "$status" -eq 0 ] && [ -z "$output" ] && [ -e "$FAKE_SRT_DIR/hook.log" ]
+  rm "$FAKE_SRT_DIR/hook.log"
+  # the real push: the dispatcher's pre-push passes on the stamp, the repo hook doesn't run
+  run git -C "$wt" push -q
+  [ "$status" -eq 0 ] && [ ! -e "$FAKE_SRT_DIR/hook.log" ]
+  [ "$(git -C "$wt" rev-parse HEAD)" = "$(git -C "$wt" rev-parse origin/feat)" ]
+}
+
+@test "the checked hook sees the repo's own hooks dir, not the dispatcher" {
+  setup_srt
+  wt=$(repo_with_hook 0 "git config core.hooksPath >\"$FAKE_SRT_DIR/hook.hookspath\"")
+  with_dispatcher
+  run in_repo "git push" "$wt"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FAKE_SRT_DIR/hook.hookspath")" = "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)/hooks" ]
+}
+
+@test "the dispatcher blocks a push whose commit was never checked" {
+  setup_srt
+  wt=$(repo_with_hook 0)
+  with_dispatcher
+  run git -C "$wt" push -q
+  [ "$status" -ne 0 ] && [[ $output == *"feat has not passed this repo's pre-push checks"* ]]
+  [ ! -e "$FAKE_SRT_DIR/hook.log" ]
+  # a changed hook needs a new check too
+  run in_repo "git push" "$wt"
+  [ "$status" -eq 0 ]
+  echo '# changed' >>"$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)/hooks/pre-push"
+  run git -C "$wt" push -q
+  [ "$status" -ne 0 ]
+}
+
+@test "the dispatcher passes a push when the repo has no pre-push hook" {
+  main=$(make_repo personal/q)
+  git -C "$main" commit -q --allow-empty -m more
+  with_dispatcher
+  run git -C "$main" push -q
+  [ "$status" -eq 0 ]
+}
+
+@test "the dispatcher's escape hatch runs the repo's pre-push" {
+  setup_srt
+  wt=$(repo_with_hook 0)
+  with_dispatcher
+  CLAUDE_ALLOW_PUSH_HOOKS=1 run git -C "$wt" push -q
+  [ "$status" -eq 0 ] && [ -e "$FAKE_SRT_DIR/hook.log" ]
+}
+
+@test "the dispatcher forwards other hooks with their args and stdin, and skips reference-transaction" {
+  main=$(make_repo personal/r)
+  hooks=$main/.git/hooks log=$BATS_TEST_TMPDIR/hooks.log
+  printf '#!/usr/bin/env bash\necho "commit-msg $(head -n 1 "$1") $(git config core.hooksPath)" >>%q\n' "$log" >"$hooks/commit-msg"
+  printf '#!/usr/bin/env bash\necho pre-commit >>%q; exit ${FAIL:-0}\n' "$log" >"$hooks/pre-commit"
+  printf '#!/usr/bin/env bash\necho reference-transaction >>%q\n' "$log" >"$hooks/reference-transaction"
+  chmod +x "$hooks/commit-msg" "$hooks/pre-commit" "$hooks/reference-transaction"
+  with_dispatcher
+  git -C "$main" commit -q --allow-empty -m hello
+  grep -qx pre-commit "$log"
+  grep -qx "commit-msg hello $hooks" "$log"
+  run grep -q reference-transaction "$log"
+  [ "$status" -ne 0 ]
+  # a failing hook still fails the commit
+  FAIL=1 run git -C "$main" commit -q --allow-empty -m nope
+  [ "$status" -ne 0 ]
+  # a repo-set core.hooksPath (relative to the worktree) is honoured
+  mkdir -p "$main/.githooks"
+  printf '#!/usr/bin/env bash\necho custom-pre-commit >>%q\n' "$log" >"$main/.githooks/pre-commit"
+  chmod +x "$main/.githooks/pre-commit"
+  git -C "$main" config core.hooksPath .githooks
+  git -C "$main" commit -q --allow-empty -m again
+  grep -qx custom-pre-commit "$log"
 }
