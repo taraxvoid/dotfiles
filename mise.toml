@@ -2,7 +2,7 @@
 # come from the aqua backend, which checks each release's checksum and GitHub
 # attestation; Renovate bumps them after a 3-day minimum age.
 [tools]
-actionlint = "1.7.12"
+jactionlint = "2.7.0"
 bats = "1.13.0"
 fd = "10.4.2" # fdsd test
 gitleaks = "8.30.1"

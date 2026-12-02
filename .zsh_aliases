@@ -87,10 +87,9 @@ fi
 alias gwp="git worktree prune"
 # gwr is a function below (fzf picker)
 # bat is installed as `batcat` on Debian/Ubuntu
-if (( $+commands[bat] )); then alias cat="bat"; elif (( $+commands[batcat] )); then alias cat="batcat"; fi
+if (( $+commands[bat] )); then alias cat="bat -p"; elif (( $+commands[batcat] )); then alias cat="batcat -p"; fi
 
 # CLIs
-alias hcl="hcloud"
 alias vlt="vultr-cli"
 
 # dashlane CLI https://cli.dashlane.com/install
