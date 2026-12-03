@@ -245,13 +245,20 @@ with_dispatcher() {
   [ "$status" -ne 0 ]
   # nor pre-auto-gc, which an unsandboxed fetch's auto maintenance can fire
   [ ! -e "$BATS_TEST_DIRNAME/../.claude/git-hooks/pre-auto-gc" ]
-  printf '#!/usr/bin/env bash\necho pre-auto-gc >>%q\n' "$log" >"$hooks/pre-auto-gc"
-  chmod +x "$hooks/pre-auto-gc"
   mkdir -p "$BATS_TEST_TMPDIR/hooks"
-  ln -s "$BATS_TEST_DIRNAME/../.claude/scripts/git-hook-dispatch.sh" "$BATS_TEST_TMPDIR/hooks/pre-auto-gc"
-  (cd "$main" && "$BATS_TEST_TMPDIR/hooks/pre-auto-gc")
-  run grep -q pre-auto-gc "$log"
-  [ "$status" -ne 0 ]
+  # names outside the dispatcher's allowlist never reach the repo's copy
+  for h in pre-auto-gc post-fetch; do
+    printf '#!/usr/bin/env bash\necho %s >>%q\n' "$h" "$log" >"$hooks/$h"
+    chmod +x "$hooks/$h"
+    ln -s "$BATS_TEST_DIRNAME/../.claude/scripts/git-hook-dispatch.sh" "$BATS_TEST_TMPDIR/hooks/$h"
+    (cd "$main" && "$BATS_TEST_TMPDIR/hooks/$h")
+    run grep -q "$h" "$log"
+    [ "$status" -ne 0 ]
+  done
+  # every entry in .claude/git-hooks is on the allowlist (else git would run it for nothing)
+  for f in "$BATS_TEST_DIRNAME"/../.claude/git-hooks/*; do
+    grep -q "[ |]${f##*/}[ |)]" "$BATS_TEST_DIRNAME/../.claude/scripts/git-hook-dispatch.sh"
+  done
   # a failing hook still fails the commit
   FAIL=1 run git -C "$main" commit -q --allow-empty -m nope
   [ "$status" -ne 0 ]

@@ -15,11 +15,19 @@
 # Hooks an unsandboxed push or fetch can fire must never reach the repo's copy:
 # reference-transaction (any ref update) and pre-auto-gc (fetch's auto
 # maintenance, which a sandboxed session can trigger by writing loose objects).
-# .claude/git-hooks has no entry for those or for post-index-change, and this
-# refuses them too.
+# So this forwards only an allowlist: hooks fired by commands that run sandboxed
+# (commit, merge, rebase, checkout, am, send-email), plus pre-push, which never
+# forwards. Anything else (those, post-index-change, any hook git adds later)
+# exits 0 without running the repo's copy. .claude/git-hooks has an entry for
+# each allowed name only.
 set -uo pipefail
 name=${0##*/}
-case $name in reference-transaction | pre-auto-gc | post-index-change) exit 0 ;; esac
+case $name in
+  applypatch-msg | pre-applypatch | post-applypatch | pre-commit | pre-merge-commit | \
+    prepare-commit-msg | commit-msg | post-commit | pre-rebase | post-checkout | \
+    post-merge | post-rewrite | sendemail-validate | pre-push) ;;
+  *) exit 0 ;;
+esac
 # shellcheck disable=SC1091 # git-hooks-lib.sh, next to the real script
 . "$(dirname "$(readlink -f "$0")")/git-hooks-lib.sh"
 
