@@ -756,6 +756,11 @@ zc() {
   [ -z "$(git -C "$r" status --porcelain)" ]
 }
 
+@test "gpb opens a PR in the browser, never the create page" {
+  run z 'gh() { print -r -- "gh $*" }; gpb 7; gpb'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'gh pr view --web 7\ngh pr view --web' ]
+}
 # gr <code>: run code in zsh with the aliases loaded, gh stubbed to log its args
 # and answer run list with $RUN_ID, PR views with branch pr-branch
 gr() {

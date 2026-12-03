@@ -728,7 +728,7 @@ grs() {
 # naming a PR (or -R/--repo) pass straight to gh. Bare or flag-only, they act on
 # this branch's open PR; with none (a main checkout), on a terminal with fzf,
 # pick an open PR first (same rows as gps) and run on that. Otherwise plain gh.
-unalias gpv gpw gpe gpr gprd gpma gpc gpa gpu gpdn 2>/dev/null
+unalias gpv gpw gpb gpe gpr gprd gpma gpc gpa gpu gpdn 2>/dev/null
 _gh_pr_cmd() {
   local sub=$1 n a
   local -a gh_cmd=(gh)
@@ -752,9 +752,8 @@ _gh_pr_cmd() {
 gpv() { _gh_pr_cmd view "$@" }
 #: gpw [pr] -- watch PR checks until they finish; bare, this branch's PR, else pick one
 gpw() { _gh_pr_cmd "checks --watch" "$@" }
-# gpb: open the PR in the browser; if the branch has none yet, open the create-PR page instead
-#: gpb -- open this branch's PR in the browser, or the create-PR page
-gpb() { gh pr view --web 2>/dev/null || gh pr create --web; }
+#: gpb [pr] -- open a PR in the browser; bare, this branch's PR, else pick one
+gpb() { _gh_pr_cmd "view --web" "$@" }
 #: gpe [pr] -- edit a PR (title, body, labels, reviewers...); bare, this branch's PR, else pick one
 gpe() { _gh_pr_cmd edit "$@" }
 #: gprd [pr] -- mark a draft PR ready for review; bare, this branch's PR, else pick one
