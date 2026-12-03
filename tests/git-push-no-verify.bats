@@ -204,7 +204,7 @@ with_dispatcher() {
   wt=$(repo_with_hook 0)
   with_dispatcher
   run git -C "$wt" push -q
-  [ "$status" -ne 0 ] && [[ $output == *"feat has not passed this repo's pre-push checks"* ]]
+  [ "$status" -ne 0 ] && [[ $output == *"have not passed this repo's pre-push checks"*"  refs/heads/feat"* ]]
   [ ! -e "$FAKE_SRT_DIR/hook.log" ]
   # a changed hook needs a new check too
   run in_repo "git push" "$wt"
@@ -242,6 +242,15 @@ with_dispatcher() {
   grep -qx pre-commit "$log"
   grep -qx "commit-msg hello $hooks" "$log"
   run grep -q reference-transaction "$log"
+  [ "$status" -ne 0 ]
+  # nor pre-auto-gc, which an unsandboxed fetch's auto maintenance can fire
+  [ ! -e "$BATS_TEST_DIRNAME/../.claude/git-hooks/pre-auto-gc" ]
+  printf '#!/usr/bin/env bash\necho pre-auto-gc >>%q\n' "$log" >"$hooks/pre-auto-gc"
+  chmod +x "$hooks/pre-auto-gc"
+  mkdir -p "$BATS_TEST_TMPDIR/hooks"
+  ln -s "$BATS_TEST_DIRNAME/../.claude/scripts/git-hook-dispatch.sh" "$BATS_TEST_TMPDIR/hooks/pre-auto-gc"
+  (cd "$main" && "$BATS_TEST_TMPDIR/hooks/pre-auto-gc")
+  run grep -q pre-auto-gc "$log"
   [ "$status" -ne 0 ]
   # a failing hook still fails the commit
   FAIL=1 run git -C "$main" commit -q --allow-empty -m nope

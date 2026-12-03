@@ -223,9 +223,9 @@ unsandboxed, so `.claude/settings.fragment.json` keeps their inputs out of reach
   `git-hook-dispatch.sh` passes pre-push on that record instead of running the
   repo's hook, and fails a push whose commit has none. Its other client hooks
   forward to the repo's own (`core.hooksPath` or `.git/hooks`), which run in the
-  same sandbox as the git command that fired them; `reference-transaction` and
-  `post-index-change` are left out, so an unsandboxed push or fetch never runs a
-  repo's copy. Earlier this hook rewrote the call to `git push --no-verify`, but
+  same sandbox as the git command that fired them; `reference-transaction`,
+  `pre-auto-gc` (fired by fetch's auto maintenance) and `post-index-change` are
+  left out, so an unsandboxed push or fetch never runs a repo's copy. Earlier this hook rewrote the call to `git push --no-verify`, but
   auto mode can't review a rewritten call and makes Claude re-issue it, and
   models refused to type `--no-verify` themselves. That rewrite is now only the
   fallback for when git wouldn't run the dispatcher (settings not merged yet). A
