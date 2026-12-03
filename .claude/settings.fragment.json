@@ -29,12 +29,12 @@
         "~/**/.zshenv",
         "~/**/.zsh_aliases",
         "~/**/.zsh_plugins.txt",
-        "~/projects/personal/dotfiles/.claude",
-        "~/projects/personal/dotfiles/.config",
-        "~/projects/personal/dotfiles/.local/bin",
-        "~/projects/personal/dotfiles/.ssh",
-        "~/projects/personal/dotfiles/.gitconfig",
-        "~/projects/personal/dotfiles/.bunfig.toml"
+        "{{dotfiles}}/.claude",
+        "{{dotfiles}}/.config",
+        "{{dotfiles}}/.local/bin",
+        "{{dotfiles}}/.ssh",
+        "{{dotfiles}}/.gitconfig",
+        "{{dotfiles}}/.bunfig.toml"
       ]
     },
     "network": {

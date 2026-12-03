@@ -156,7 +156,12 @@ setup() {
   # mise installs run unsandboxed (gh among them), so the sandbox must not write them
   [ "$(jq '.sandbox.filesystem.allowWrite | index("~/.local/share/mise") == null' "$s")" = true ]
   # the dotfiles main checkout is live config behind ~/.dotfiles
-  [ "$(jq '.sandbox.filesystem.denyWrite | index("~/projects/personal/dotfiles/.claude") != null' "$s")" = true ]
+  # (its real path: the parent of this repo's shared git dir)
+  dot=$(cd "$(dirname "$(git -C "$BATS_TEST_DIRNAME" rev-parse --path-format=absolute --git-common-dir)")" && pwd -P)
+  home=$(cd "$HOME" && pwd -P)
+  case $dot in "$home"/*) dot="~/${dot#"$home"/}" ;; esac
+  [ "$(jq --arg d "$dot/.claude" '.sandbox.filesystem.denyWrite | index($d) != null' "$s")" = true ]
+  [ "$(jq '[.. | strings | select(contains("{{dotfiles}}"))] | length' "$s")" = 0 ]
   # pull merges in the unsandboxed process, running post-merge/post-checkout hooks
   [ "$(jq '.sandbox.excludedCommands | index("git pull *") == null' "$s")" = true ]
   # the session's own worktree is added by Claude Code; other sessions' stay read-only
@@ -168,6 +173,15 @@ setup() {
   [ "$(jq .sandbox.network.allowLocalBinding "$s")" = true ]
   [ "$(jq -r '.sandbox.credentials.files[] | select(.path == "~/.ssh") | .mode' "$s")" = deny ]
   [ "$(jq -r '.sandbox.credentials.envVars[] | select(.name == "GITHUB_TOKEN") | .mode' "$s")" = deny ]
+}
+
+@test "{{dotfiles}} becomes the given checkout, with ~ for paths under HOME" {
+  echo '{}' >"$s"
+  MERGE_SETTINGS_DOTFILES=/srv/dots merge-settings.sh "$frag" "$s"
+  [ "$(jq '.sandbox.filesystem.denyWrite | index("/srv/dots/.local/bin") != null' "$s")" = true ]
+  echo '{}' >"$s"
+  MERGE_SETTINGS_DOTFILES=$(cd "$HOME" && pwd -P)/src/dots merge-settings.sh "$frag" "$s"
+  [ "$(jq '.sandbox.filesystem.denyWrite | index("~/src/dots/.gitconfig") != null' "$s")" = true ]
 }
 
 @test "allowLocalBinding is set without dropping existing network keys" {

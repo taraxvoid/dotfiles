@@ -49,6 +49,7 @@ esac
 home=$(cd "$HOME" && pwd -P)
 # realpath of a file's directory plus its name (keeps a symlinked file's own name)
 realfile() { (cd "$(dirname "$1")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename "$1")") || printf '%s' "$1"; }
+dotfiles=$(cd "$HOME/.dotfiles" 2>/dev/null && pwd -P) || dotfiles=/nonexistent
 global=/nonexistent
 [ -n "${GIT_CONFIG_GLOBAL:-}" ] && global=$(realfile "$GIT_CONFIG_GLOBAL")
 while IFS= read -r origin; do
@@ -65,7 +66,7 @@ while IFS= read -r origin; do
     "$home"/.gitconfig | "$home"/.gitconfig.local | "$home"/.config/git/config) ;;
     "$global") ;;
     # ~/.gitconfig links into the dotfiles checkout (sandbox denyWrite)
-    "$home"/projects/personal/dotfiles/.gitconfig) ;;
+    "$dotfiles"/.gitconfig) ;;
     "$common"/config) ;;
     *) block "git reads config from $real" ;;
   esac

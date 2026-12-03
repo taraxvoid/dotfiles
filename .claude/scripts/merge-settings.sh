@@ -20,8 +20,25 @@ set -euo pipefail
 frag=$1 settings=$2
 [ -f "$settings" ] || echo '{}' >"$settings"
 
-new=$(jq --slurpfile f "$frag" '
-  $f[0] as $frag
+# {{dotfiles}} in the fragment is the dotfiles main checkout (the live config
+# behind ~/.dotfiles): the parent of the fragment repo's shared git dir, as a real
+# path (Seatbelt rules match resolved paths), written with ~ when under $HOME.
+# MERGE_SETTINGS_DOTFILES overrides it, for tests.
+dot=${MERGE_SETTINGS_DOTFILES:-}
+if [ -z "$dot" ]; then
+  fragdir=$(cd "$(dirname "$frag")" && pwd -P)
+  if common=$(git -C "$fragdir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    dot=$(cd "$(dirname "$common")" && pwd -P)
+  else
+    dot=$(cd "$fragdir/.." && pwd -P)
+  fi
+fi
+home=$(cd "$HOME" && pwd -P)
+# shellcheck disable=SC2088 # a literal ~, for settings.json
+case $dot in "$home"/*) dot="~/${dot#"$home"/}" ;; esac
+
+new=$(jq --slurpfile f "$frag" --arg dot "$dot" '
+  ($f[0] | walk(if type == "string" then gsub("\\{\\{dotfiles\\}\\}"; $dot) else . end)) as $frag
   | (if $frag.statusLine then .statusLine = $frag.statusLine else . end)
   | (if $frag.sandbox then
       def merge($have; $add; f): (($have // []) + [$add[]? | select(. as $x | ($have // []) | all(f != ($x | f)))]);
