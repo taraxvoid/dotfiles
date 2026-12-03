@@ -37,9 +37,9 @@ jobs:
       - name: shellcheck
         run: shellcheck install.sh scripts/*.sh .claude/scripts/*.sh .local/bin/* .config/git/template/hooks/* tests/fake-gh/gh
 
-      - name: Workflow lint (actionlint, zizmor)
+      - name: Workflow lint (jactionlint, zizmor)
         run: |
-          actionlint
+          jactionlint
           zizmor --format=github .github/workflows/
         env:
           GH_TOKEN: ${{ github.token }} # zizmor's online audits (known-vulnerable actions)
