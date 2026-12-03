@@ -1,7 +1,12 @@
 {
   "obsolete": {
-    "excludedCommands": ["git pull *"],
-    "allowWrite": ["~/.local/share/mise", "~/.agent-browser"]
+    "excludedCommands": [
+      "git pull *"
+    ],
+    "allowWrite": [
+      "~/.local/share/mise",
+      "~/.agent-browser"
+    ]
   },
   "sandbox": {
     "enabled": true,
@@ -38,7 +43,9 @@
       ]
     },
     "network": {
-      "allowUnixSockets": ["/tmp/claude/ab/dev.sock"],
+      "allowUnixSockets": [
+        "/tmp/claude/ab/dev.sock"
+      ],
       "allowLocalBinding": true,
       "allowedDomains": [
         "github.com",
@@ -49,26 +56,26 @@
         "files.pythonhosted.org",
         "firewall-api.socket.dev",
         "registry.terraform.io",
-	"releases.hashicorp.com",
-	"developer.hashicorp.com",
-	"registry.opentofu.org",
-	"developers.cloudflare.com",
-	"docs.claude.com",
-	"aube.sh",
-	"jdx.dev",
-	"docs.anthropic.com",
-	"bun.sh",
-	"docs.astral.sh",
-	"developer.mozilla.org",
-	"doc.rust-lang.org",
-	"static.crates.io",
-	"index.crates.io",
-	"proxy.golang.org",
-	"sum.golang.org",
-	"workers.cloudflare.com",
-	"npm.jsr.io",
-	"api.osv.dev",
-	"osv-vulnerabilities.storage.googleapis.com"
+        "releases.hashicorp.com",
+        "developer.hashicorp.com",
+        "registry.opentofu.org",
+        "developers.cloudflare.com",
+        "docs.claude.com",
+        "aube.sh",
+        "jdx.dev",
+        "docs.anthropic.com",
+        "bun.sh",
+        "docs.astral.sh",
+        "developer.mozilla.org",
+        "doc.rust-lang.org",
+        "static.crates.io",
+        "index.crates.io",
+        "proxy.golang.org",
+        "sum.golang.org",
+        "workers.cloudflare.com",
+        "npm.jsr.io",
+        "api.osv.dev",
+        "osv-vulnerabilities.storage.googleapis.com"
       ]
     },
     "credentials": {
@@ -178,9 +185,9 @@
       "Bash(git push *--mirror*)",
       "Bash(git push *--delete*)",
       "Bash(git push *--force*)",
-	"Bash(git push *-f *)",
-	"Bash(git push origin :*)",
-	"Bash(gws *--yes*)"
+      "Bash(git push *-f *)",
+      "Bash(git push origin :*)",
+      "Bash(gws *--yes*)"
     ],
     "ask": [
       "Edit(**/.github/workflows/**)",
@@ -210,9 +217,13 @@
             "type": "command",
             "command": "$HOME/.local/bin/gws --refresh --bg"
           },
-	  {
+          {
             "hooks": [
-              { "type": "command", "command": "$HOME/.claude/scripts/agent-doctor.sh", "timeout": 20 }
+              {
+                "type": "command",
+                "command": "$HOME/.claude/scripts/agent-doctor.sh",
+                "timeout": 20
+              }
             ]
           }
         ]
@@ -331,5 +342,8 @@
         ]
       }
     ]
+  },
+  "gitConfig": {
+    "core.hooksPath": "~/.dotfiles/.claude/git-hooks"
   }
 }

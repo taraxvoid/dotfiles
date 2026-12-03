@@ -110,6 +110,20 @@ setup() {
   [ "$(jq '.hooks.PreToolUse[1].hooks[0].timeout' "$s")" = 5 ]
 }
 
+@test "gitConfig entries become GIT_CONFIG_* env, appended after existing ones, once" {
+  echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar"}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -c '.env' "$s")" = '{"GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar","GIT_CONFIG_KEY_1":"core.hooksPath","GIT_CONFIG_VALUE_1":"~/.dotfiles/.claude/git-hooks"}' ]
+  # a fresh file, and a key already there takes the fragment value
+  echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.hooksPath","GIT_CONFIG_VALUE_0":"/old"}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -r '.env.GIT_CONFIG_COUNT + " " + .env.GIT_CONFIG_VALUE_0' "$s")" = "1 ~/.dotfiles/.claude/git-hooks" ]
+  echo '{}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -r '.env.GIT_CONFIG_COUNT + " " + .env.GIT_CONFIG_KEY_0' "$s")" = "1 core.hooksPath" ]
+}
+
 @test "turns on trustd access when the fragment asks" {
   echo '{}' >"$s"
   merge-settings.sh "$frag" "$s"

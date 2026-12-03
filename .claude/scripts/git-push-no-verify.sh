@@ -10,17 +10,20 @@
 # with the same network allowlist, write dirs and credential denies as Claude's own
 # Bash sandbox (read from ~/.claude/settings.json), writable worktree, a fresh
 # TMPDIR, and git's usual hook arguments and stdin. If it fails, the push is
-# blocked (exit 2) with its output. If it passes (or there is no pre-push hook),
-# the command is rewritten to `git push --no-verify ...` (via updatedInput) so git
-# does not run it a second time, unsandboxed.
+# blocked (exit 2) with its output. If it passes, the pass is recorded (a stamp
+# per commit, in CLAUDE_PUSH_CHECK_DIR, default ~/.cache/claude-push-checks, which
+# sandboxed commands can't write) and the command runs exactly as written: git
+# then runs the pre-push of Claude's hooks dispatcher (git-hook-dispatch.sh, set
+# as core.hooksPath by a GIT_CONFIG_* entry in Claude's settings env), which
+# passes on that stamp instead of running the repo's hook unsandboxed. Nothing is
+# rewritten, so the model never has to re-issue a --no-verify push (auto mode
+# can't review a rewritten command, and models refuse to re-issue --no-verify).
+# Fallback, when this git would not run the dispatcher (settings not merged yet):
+# rewrite to `git push --no-verify ...` (via updatedInput), as before.
 #
 # Only a lone `git push` is handled: anything chained or prefixed does not match
 # the sandbox exclusion anyway, so it runs sandboxed and cannot push. A push that
-# already says --no-verify is not rewritten but still checked, unless the same
-# commit already passed for the same remote branch: auto mode makes Claude re-issue
-# the rewritten call, and that second call should not run the checks again. Passes
-# are recorded in CLAUDE_PUSH_CHECK_DIR (default ~/.cache/claude-push-checks),
-# which sandboxed commands can't write.
+# already says --no-verify is still checked; a stamped commit is not checked again.
 # CI owns the full test gate: the hook runs with LEFTHOOK_EXCLUDE=ci (added to any
 # value already set), so lefthook jobs tagged `ci` (heavy or host-dependent tests
 # that fail in the sandbox for sandbox reasons) are skipped here and left to CI.
@@ -31,6 +34,8 @@
 # Overrides, for tests: CLAUDE_SETTINGS (settings file), SRT_BIN (srt binary).
 set -uo pipefail
 [ "${CLAUDE_ALLOW_PUSH_HOOKS:-}" = 1 ] && exit 0
+# shellcheck disable=SC1091 # git-hooks-lib.sh, next to the real script
+. "$(dirname "$(readlink -f "$0")")/git-hooks-lib.sh"
 
 input=$(cat)
 [ "$(jq -r '.tool_name // empty' <<<"$input")" = Bash ] || exit 0
@@ -54,12 +59,7 @@ run_pre_push() {
   [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || return 0
   top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
   gitdir=$(git rev-parse --path-format=absolute --git-dir) || return 0
-  hooks=$(git config core.hooksPath) || hooks=
-  if [ -n "$hooks" ]; then
-    case $hooks in /*) ;; "~"/*) hooks=$HOME/${hooks#"~/"} ;; *) hooks=$top/$hooks ;; esac
-  else
-    hooks=$(git rev-parse --path-format=absolute --git-path hooks)
-  fi
+  hooks=$(real_hooks_dir)
   hook=$hooks/pre-push
   [ -f "$hook" ] && [ -x "$hook" ] || return 0
 
@@ -86,10 +86,9 @@ run_pre_push() {
   rsha=$(git rev-parse --verify -q "refs/remotes/$remote/${dst#refs/heads/}") ||
     rsha=0000000000000000000000000000000000000000
 
-  local exclude=${LEFTHOOK_EXCLUDE:+$LEFTHOOK_EXCLUDE,}ci
-  local stamps=${CLAUDE_PUSH_CHECK_DIR:-$HOME/.cache/claude-push-checks} stamp
-  stamp=$stamps/$(printf '%s\n' "$top" "$lsha" "$remote" "$dst" "$(git hash-object "$hook")" "$exclude" |
-    git hash-object --stdin)
+  local exclude stamp stamps
+  exclude=$(push_exclude) stamp=$(push_stamp "$top" "$lsha" "$hook")
+  stamps=${stamp%/*}
   [ -e "$stamp" ] && return 0
 
   local srt=${SRT_BIN:-srt} settings=${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
@@ -124,6 +123,8 @@ run_pre_push() {
   # Claude's own value (/tmp/claude-<uid>) is not writable under this config. Claude
   # also exports TMPPREFIX=/tmp/claude-<uid>/zsh, which zsh uses for heredoc and
   # =(...) temp files, so the zsh above fails there too unless it is moved as well.
+  # the hook (lefthook) and the git it runs see the repo's own hooks dir
+  use_real_hooks_path "$hooks"
   local sh inner out rc
   sh=$(command -v zsh || command -v bash)
   inner=$(printf '%q ' "$hook" "$remote" "$url")
@@ -166,6 +167,9 @@ report_failure() {
 rc=$?
 [ "$rc" -eq 0 ] || { [ "$rc" -eq 2 ] || echo "Blocked push: ${0##*/} failed (exit $rc) checking the pre-push hook." >&2; exit 2; }
 [ "$noverify" = 1 ] && exit 0
+# git runs the dispatcher, which passes on the stamp: leave the command alone
+cwd=$(jq -r '.cwd // empty' <<<"$input")
+if [ -n "$cwd" ] && (cd "$cwd" 2>/dev/null && hooks_override_active); then exit 0; fi
 
 # Insert right after `git push` so deny rules anchored on the tail
 # (`git push * main`, `git push * --force*`) still match.
