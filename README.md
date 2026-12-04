@@ -168,8 +168,8 @@ deployment it created. It is deliberately not in `permissions.allow`, so Claude 
 In zsh, `gds` is a picker over the waiting reviews (workflow, branch, commit, who
 triggered it, whether you can approve) leading to an action menu, `gdp` prints the same
 table, and `gda`/`gdx` approve or reject: with a run id at once, bare through a
-multi-select picker and a y/N confirm. All three report the run, ref, environments,
-deployment ids and run url when done.
+multi-select picker and a y/N confirm. A finished approval or rejection (from `gda`,
+`gdx` or the `gds` menu) reports the run, ref, environments, deployment ids and run url.
 GitHub notifies you of waiting reviews itself (Settings > Notifications > Actions).
 
 The hook also single-quotes bare `{owner}`/`{repo}`/`{branch}` words in `gh api`

@@ -1101,7 +1101,7 @@ _gdr_rows() {
       runs+=$line$'\n'
     done
   else
-    runs=$(gh api 'repos/{owner}/{repo}/actions/runs?status=waiting&per_page=100' --jq "$_gdr_runs_jq") || return
+    runs=$(gh api --paginate 'repos/{owner}/{repo}/actions/runs?status=waiting&per_page=100' --jq "$_gdr_runs_jq") || return
   fi
   for line in ${(f)runs}; do
     id=${line%%$'\t'*}

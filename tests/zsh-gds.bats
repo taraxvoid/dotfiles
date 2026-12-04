@@ -17,7 +17,7 @@ z() {
       local last=${@[-1]}
       case $1:$2 in
         review-deploy:*) print -r -- "${@[2,-1]}" >>$LOG; [[ -n $REVIEW_OUT ]] && print -r -- $REVIEW_OUT; return ${REVIEW_RC:-0} ;;
-        api:*"runs?status=waiting"*) print -r -- $RUNS | jq -r $last ;;
+        api:--paginate) [[ $3 == *"runs?status=waiting"* ]] && print -r -- $RUNS | jq -r $last ;;
         api:*/pending_deployments) print -r -- $PD | jq -c --arg r ${${2%/pending_deployments}##*/} ".[\$r] // []" | jq -r $last ;;
         api:*/actions/runs/<->) print -r -- $RUNS | jq -c --argjson r ${2##*/} ".workflow_runs[] | select(.id == \$r)" | jq -r $last ;;
         *) return 1 ;;
@@ -102,4 +102,50 @@ z() {
   [ "$status" -eq 0 ]
   [ "$(cat "$LOG")" = "approved 123 " ]
   [[ "$output" == *"deployment 901"* ]]
+}
+
+# fzf stub: logs its args to $FZFLOG and its input to $FZFIN, then picks the
+# input lines matching the ERE $FZF_PICK
+FZF_STUB='fzf() { print -r -- "$*" >>$FZFLOG; tee -a $FZFIN | grep -E -- "$FZF_PICK"; }; _confirm() { print -u2 -- "$1 [y/N]"; [[ $ANSWER == y ]] }; '
+
+@test "_gdr_pick passes multi-select flags and maps picks back to the full rows" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK=$'^123\teu\t|^124\t'
+  run z "$FZF_STUB"'rows=$(_gdr_rows); _gdr_pick "approve> " hdr "$rows" --multi --bind=ctrl-a:toggle-all'
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[0]}" == $'123\teu\tcan-approve\tDeploy\tmain\tabc1234\tocto\t'*$'\tRelease v2\thttps://github.com/o/r/actions/runs/123' ]]
+  [[ "${lines[1]}" == $'124\t*\tno-access\t'* ]]
+  grep -Fq -- '--multi --bind=ctrl-a:toggle-all' "$FZFLOG"
+  grep -Fq -- '--header-lines=1' "$FZFLOG"
+  grep -Fq -- 'gh run view {1}' "$FZFLOG"
+  # the picker shows colored rows keyed by run and env
+  grep -q $'^123\tprod\t.*can-approve' "$FZFIN"
+  grep -Fq $'\e[32mcan-approve' "$FZFIN"
+}
+
+@test "_gdr_pick fails when nothing is picked" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK='^nothing$'
+  run z "$FZF_STUB"'rows=$(_gdr_rows); _gdr_pick "review> " hdr "$rows"'
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "the gds action menu approves after a yes" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK='^approve$' ANSWER=y
+  run z "$FZF_STUB"'rows=$(_gdr_rows); _gdr_act "${${(f)rows}[1]}" "$rows"'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOG")" = "approved 123 " ]
+  [[ "$output" == *"Approve deployment to prod, eu (1 run)? [y/N]"* ]]
+  [[ "$output" == *"deployment 901"* ]]
+  [ "$(head -2 "$FZFIN")" = $'approve\nreject' ]
+  grep -Fxq 'deployments to prod (gdl)' "$FZFIN"
+}
+
+@test "the gds action menu leaves out approve and reject without access" {
+  export FZFLOG=$BATS_TEST_TMPDIR/fzf.log FZFIN=$BATS_TEST_TMPDIR/fzf.in FZF_PICK='^nothing$'
+  run z "$FZF_STUB"'rows=$(_gdr_rows); _gdr_act "${${(f)rows}[3]}" "$rows"'
+  [ "$status" -eq 1 ]
+  ! grep -Eq '^(approve|reject)$' "$FZFIN"
+  grep -Fxq 'view' "$FZFIN"
+  [ ! -e "$LOG" ]
 }
