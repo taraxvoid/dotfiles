@@ -1,9 +1,21 @@
 #compdef claude c cq
 # Hand-written: claude ships no zsh completion. Covers the flags and commands in
 # everyday use, not all of `claude --help`. c and cq (.zsh_aliases) add -s, -o
-# and -m for the model.
+# and -m for the model; cq takes only those, since the rest of its words are the
+# question.
 
-local -a opts models=(opus sonnet haiku fable)
+local -a opts model
+model=(
+  '(-s --sonnet -o --opus -m --model)'{-s,--sonnet}'[use Sonnet]'
+  '(-s --sonnet -o --opus -m --model)'{-o,--opus}'[use Opus]'
+  '(-s --sonnet -o --opus -m --model)'{-m,--model}'[use this model]:model:(opus sonnet haiku fable)'
+)
+
+if [[ $service == cq ]]; then
+  _arguments -S $model '*:question:'
+  return
+fi
+
 opts=(
   '(-c --continue -r --resume)'{-c,--continue}'[continue the last conversation here]'
   '(-c --continue -r --resume)'{-r,--resume}'[resume a conversation, or pick one]::session or search term:'
@@ -12,6 +24,7 @@ opts=(
   '(-w --worktree)'{-w,--worktree}'[run in a new git worktree]::name:'
   '(-n --name)'{-n,--name}'[name this session]:name:'
   '(--bg --background)'{--bg,--background}'[start in the background (claude agents lists them)]'
+  '(-p --print)'{-p,--print}'[print the response and exit]'
   '--effort[effort level]:level:(low medium high xhigh max)'
   '--permission-mode[permission mode]:mode:(acceptEdits auto bypassPermissions manual dontAsk plan)'
   '--agent[agent for this session]:agent:'
@@ -19,29 +32,15 @@ opts=(
   '--chrome[turn on Claude in Chrome]'
   '(-h --help)'{-h,--help}'[show help]'
 )
-
-case $service in
-  c|cq)
-    opts+=(
-      '(-s --sonnet -o --opus -m --model)'{-s,--sonnet}'[use Sonnet]'
-      '(-s --sonnet -o --opus -m --model)'{-o,--opus}'[use Opus]'
-      '(-s --sonnet -o --opus -m --model)'{-m,--model}'[use this model]:model:($models)'
-    )
-    ;;
-  *)
-    opts+=(
-      '--model[model]:model:($models)'
-      '(-v --version)'{-v,--version}'[show the version]'
-    )
-    ;;
-esac
-
-if [[ $service == cq ]]; then
-  _arguments -s -S $opts '*:question:'
-  return
+if [[ $service == c ]]; then
+  opts+=($model)
+else
+  opts+=(
+    '--model[model]:model:(opus sonnet haiku fable)'
+    '(-v --version)'{-v,--version}'[show the version]'
+  )
 fi
 
-opts+=('(-p --print)'{-p,--print}'[print the response and exit]')
 local ret=1
 _arguments -s -S $opts '1: :->first' '*:prompt:' && ret=0
 if [[ $state == first ]]; then

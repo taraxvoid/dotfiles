@@ -1518,13 +1518,13 @@ crv() {
 
 # c and cq: plain claude, shorter. Unlike the dispatchers above they keep the
 # settings' model unless asked: -s Sonnet, -o Opus, -m <model> any other.
-# _claude_model [-p] <args...>: sets reply to claude's --model flags (empty when
+# _claude_model <0|1> <args...>: sets reply to claude's --model flags (empty when
 # none is asked for) and argv_rest to the other args, in order. -- stops the
-# scan and is dropped; with -p so does the first word that is not a flag, so a
-# question's own "-s" stays in the question.
+# scan and is dropped; with 1 (cq) so does the first word that is not a flag, so
+# a question's own "-s" stays in the question.
 _claude_model() {
-  local prompt=0
-  [[ ${1:-} == -p ]] && { prompt=1; shift }
+  local prompt=$1
+  shift
   reply=() argv_rest=()
   while (( $# )); do
     case $1 in
@@ -1532,7 +1532,10 @@ _claude_model() {
       -o|--opus) reply=(--model opus) ;;
       -m|--model) reply=(--model ${2:?-m needs a model}); shift ;;
       --) shift; argv_rest+=("$@"); break ;;
-      -*) argv_rest+=("$1") ;;
+      -*)
+        (( prompt )) && { print -u2 "cq: only -s, -o and -m go before the question (-- starts one with a dash)"; return 2 }
+        argv_rest+=("$1")
+        ;;
       *)
         argv_rest+=("$1")
         (( prompt )) && { shift; argv_rest+=("$@"); break }
@@ -1545,14 +1548,14 @@ _claude_model() {
 unalias c 2>/dev/null
 c() {
   local -a reply argv_rest
-  _claude_model "$@" || return 2
+  _claude_model 0 "$@" || return 2
   claude "${reply[@]}" "${argv_rest[@]}"
 }
 #: cq [-s|-o|-m model] <question> -- one-shot answer printed in the terminal; piped input is its context (git diff | cq review this)
 unalias cq 2>/dev/null
 cq() {
   local -a reply argv_rest
-  _claude_model -p "$@" || return 2
+  _claude_model 1 "$@" || return 2
   (( $#argv_rest )) || { print -u2 "usage: cq [-s|-o|-m model] <question>"; return 2 }
   claude "${reply[@]}" -p "${argv_rest[*]}"
 }

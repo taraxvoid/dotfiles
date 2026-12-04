@@ -707,6 +707,8 @@ zc() {
   [ "$output" = "claude --model haiku fix the build" ]
   run zc 'c -o -- -s'
   [ "$output" = "claude --model opus -s" ]
+  run zc 'c -p "q" -s'
+  [ "$output" = "claude --model sonnet -p q" ]
 }
 
 @test "cq prints a one-shot answer; flags inside the question stay put" {
@@ -717,6 +719,11 @@ zc() {
   run zc 'cq'
   [ "$status" -eq 2 ]
   [[ "$output" == *"usage: cq"* ]]
+  run zc 'cq --effort high review'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"only -s, -o and -m"* ]]
+  run zc 'cq -- -x means what'
+  [ "$output" = "claude -p -x means what" ]
 }
 
 @test "crv runs /code-review on the PR, or bare on this branch" {
