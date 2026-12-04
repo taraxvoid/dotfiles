@@ -422,6 +422,8 @@ merged() { set_prs "$1" "[{\"headRefName\":\"$2\",\"state\":\"MERGED\",\"headRef
 @test "gwclean rejects unknown arguments; gws no longer takes --clean" {
   run gwclean --nope
   [ "$status" -eq 64 ]
+  run gwclean -y
+  [ "$status" -eq 64 ]
   run gws --clean
   [ "$status" -eq 64 ]
 }

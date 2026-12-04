@@ -9,7 +9,8 @@ set -euo pipefail
 yes=()
 while [ $# -gt 0 ]; do
   case $1 in
-    -y | --yes) yes=(--yes) ;;
+    # no -y: the Claude deny rule keys on --yes, and one spelling keeps it whole
+    --yes) yes=(--yes) ;;
     -h | --help) sed -n '2,/^set -/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 0 ;;
     *) echo "gwclean: unknown argument: $1 (see gwclean --help)" >&2; exit 64 ;;
   esac
