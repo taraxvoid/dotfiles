@@ -512,6 +512,19 @@ zm() {
   [[ "$output" == *"Close #9?"* ]]
 }
 
+@test "bare gix multi-selects issues, confirms them together, and closes each" {
+  BRANCH=main run zb 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls" }
+    fzf() { print -r -- "fzf $*" >&2; print "3\tx"; print "5\ty" }
+    gix -y --reason completed; cat "$HOME/gh-calls"'
+  [[ "$output" == *"fzf --multi "* ]]
+  [[ "$output" == *"gh issue close 3 --reason completed"*"gh issue close 5 --reason completed"* ]]
+  BRANCH=main run zb 'gh() { print -r -- "gh $*" >>"$HOME/gh-calls" }
+    fzf() { print "3\tx"; print "5\ty" }
+    gix </dev/null'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Close #3, #5?"* ]]
+}
+
 @test "gix and gic fall back to the picker off a worktree branch" {
   BRANCH=main run zb 'gix -y'
   [[ "$output" == *picker* ]]
