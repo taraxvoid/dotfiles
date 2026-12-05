@@ -205,6 +205,15 @@ setup() {
   [ "$(jq .sandbox.network.httpProxyPort "$s")" = 8080 ]
 }
 
+@test "fragment env entries are set and other env is kept" {
+  echo '{"env":{"FOO":"1","AGENT_BROWSER_SESSION":"old"}}' >"$s"
+  merge-settings.sh "$frag" "$s"
+  [ "$(jq -r .env.FOO "$s")" = 1 ]
+  [ "$(jq -r .env.AGENT_BROWSER_SESSION "$s")" = dev ]
+  [ "$(jq -r .env.AGENT_BROWSER_SOCKET_DIR "$s")" = /tmp/claude/ab ]
+  [ "$(jq '.permissions.allow | index("Bash(agent-browser *)") != null' "$s")" = true ]
+}
+
 @test "allowUnixSockets is unioned once and existing sockets are kept" {
   echo '{"sandbox":{"network":{"allowUnixSockets":["/tmp/claude/other.sock","/tmp/claude/ab/dev.sock"]}}}' >"$s"
   merge-settings.sh "$frag" "$s"
