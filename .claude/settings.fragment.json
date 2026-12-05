@@ -344,6 +344,7 @@
     ]
   },
   "gitConfig": {
-    "core.hooksPath": "~/.dotfiles/.claude/git-hooks"
+    "core.hooksPath": "~/.dotfiles/.claude/git-hooks",
+    "url.https://github.com/.insteadOf": "git@github.com:"
   }
 }
