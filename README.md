@@ -47,6 +47,10 @@ The zsh config detects what is installed instead of branching on OS:
 - `cw [issue]`, `cfix [pr]` and `crv [pr]` start Claude (Opus unless `-s`/`-m`)
   on an issue in its worktree, a PR's CI/conflict/review follow-up, or a
   `/code-review` of a PR.
+- `c` is `claude` (settings model unless `-s`/`-o`/`-m`; other args pass through,
+  so `c -c`, `c -r`, `c --bg "task"`), `cq <question>` a one-shot printed answer
+  (`git diff | cq review this`). `.zsh/completions/_claude` completes flags and
+  commands for `claude`, `c` and `cq`.
 - `gcl <repo>` clones into `~/projects/<tier>/<name>` (your repos personal,
   owners in `_gcl_tiers` their tier, anyone else untrusted) and cds there.
 - Merge conflicts show ours and theirs only; `git base <file>` re-renders one

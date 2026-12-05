@@ -125,7 +125,8 @@ fi
 [ "$DOTFILES" = "$HERE" ] || say "using the main checkout; pass --from-here to use $HERE"
 
 for f in .zshrc .zshenv .zsh_aliases .zsh_plugins.txt .bunfig.toml .gitconfig .config/git/ignore .config/git/attributes .config/starship.toml .config/gh/config.yml .config/herdr/config.toml .config/ghostty/config \
-  .config/yazi/yazi.toml .config/yazi/keymap.toml .config/yazi/init.lua .config/yazi/package.toml .config/devin/config.json; do
+  .config/yazi/yazi.toml .config/yazi/keymap.toml .config/yazi/init.lua .config/yazi/package.toml .config/devin/config.json \
+  .zsh/completions/_claude; do
   link "$f"
 done
 # ssh refuses a config that others can write; ~/.ssh itself must be private.
@@ -358,7 +359,8 @@ fi
 # (first on fpath in .zshrc). Tools whose package already ships a completion (rg,
 # eza, zoxide via apt/brew) are left alone. Re-run after upgrading a tool.
 # Not covered: wrangler, astro, biome, vitest, playwright (per-project or no zsh
-# generator), claude (none), flux (sourced in .zshrc when installed).
+# generator), flux (sourced in .zshrc when installed). claude has none; its
+# hand-written .zsh/completions/_claude is linked above.
 comp_dir=$HOME/.zsh/completions
 mkdir -p "$comp_dir"
 

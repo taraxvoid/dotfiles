@@ -696,6 +696,36 @@ zc() {
   [[ "$output" == *"Follow up on PR #5:"* ]]
 }
 
+@test "c passes everything to claude, adding --model only when asked" {
+  run zc 'c'
+  [ "$output" = "claude " ]
+  run zc 'c -c'
+  [ "$output" = "claude -c" ]
+  run zc 'c -s -r auth'
+  [ "$output" = "claude --model sonnet -r auth" ]
+  run zc 'c -m haiku "fix the build"'
+  [ "$output" = "claude --model haiku fix the build" ]
+  run zc 'c -o -- -s'
+  [ "$output" = "claude --model opus -s" ]
+  run zc 'c -p "q" -s'
+  [ "$output" = "claude --model sonnet -p q" ]
+}
+
+@test "cq prints a one-shot answer; flags inside the question stay put" {
+  run zc 'cq what does ls -s do'
+  [ "$output" = "claude -p what does ls -s do" ]
+  run zc 'cq -s why'
+  [ "$output" = "claude --model sonnet -p why" ]
+  run zc 'cq'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"usage: cq"* ]]
+  run zc 'cq --effort high review'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"only -s, -o and -m"* ]]
+  run zc 'cq -- -x means what'
+  [ "$output" = "claude -p -x means what" ]
+}
+
 @test "crv runs /code-review on the PR, or bare on this branch" {
   run zc 'crv 9 focus on auth'
   [ "$output" = "claude --model opus /code-review high 9 focus on auth" ]

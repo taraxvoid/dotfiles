@@ -1,0 +1,60 @@
+#compdef claude c cq
+# Hand-written: claude ships no zsh completion. Covers the flags and commands in
+# everyday use, not all of `claude --help`. c and cq (.zsh_aliases) add -s, -o
+# and -m for the model; cq takes only those, since the rest of its words are the
+# question.
+
+local -a opts model
+model=(
+  '(-s --sonnet -o --opus -m --model)'{-s,--sonnet}'[use Sonnet]'
+  '(-s --sonnet -o --opus -m --model)'{-o,--opus}'[use Opus]'
+  '(-s --sonnet -o --opus -m --model)'{-m,--model}'[use this model]:model:(opus sonnet haiku fable)'
+)
+
+if [[ $service == cq ]]; then
+  _arguments -S $model '*:question:'
+  return
+fi
+
+opts=(
+  '(-c --continue -r --resume)'{-c,--continue}'[continue the last conversation here]'
+  '(-c --continue -r --resume)'{-r,--resume}'[resume a conversation, or pick one]::session or search term:'
+  '--from-pr[resume the session linked to a PR, or pick one]::PR:'
+  '--fork-session[resume as a new session id]'
+  '(-w --worktree)'{-w,--worktree}'[run in a new git worktree]::name:'
+  '(-n --name)'{-n,--name}'[name this session]:name:'
+  '(--bg --background)'{--bg,--background}'[start in the background (claude agents lists them)]'
+  '(-p --print)'{-p,--print}'[print the response and exit]'
+  '--effort[effort level]:level:(low medium high xhigh max)'
+  '--permission-mode[permission mode]:mode:(acceptEdits auto bypassPermissions manual dontAsk plan)'
+  '--agent[agent for this session]:agent:'
+  '*--add-dir[another directory Claude can access]:directory:_directories'
+  '--chrome[turn on Claude in Chrome]'
+  '(-h --help)'{-h,--help}'[show help]'
+)
+if [[ $service == c ]]; then
+  opts+=($model)
+else
+  opts+=(
+    '--model[model]:model:(opus sonnet haiku fable)'
+    '(-v --version)'{-v,--version}'[show the version]'
+  )
+fi
+
+local ret=1
+_arguments -s -S $opts '1: :->first' '*:prompt:' && ret=0
+if [[ $state == first ]]; then
+  local -a cmds=(
+    'agents:manage background agents'
+    'attach:open a background session here'
+    'logs:print a background session'"'"'s recent output'
+    'stop:stop a background session'
+    'mcp:configure MCP servers'
+    'plugin:manage plugins'
+    'doctor:check the installation'
+    'update:install an update'
+    'ultrareview:cloud multi-agent review of this branch or a PR'
+  )
+  _describe -t commands 'command (or type a prompt)' cmds && ret=0
+fi
+return ret
