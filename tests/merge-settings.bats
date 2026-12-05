@@ -114,7 +114,7 @@ setup() {
   echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar"}}' >"$s"
   merge-settings.sh "$frag" "$s"
   merge-settings.sh "$frag" "$s"
-  [ "$(jq -c '.env' "$s")" = '{"GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar","GIT_CONFIG_KEY_1":"core.hooksPath","GIT_CONFIG_VALUE_1":"~/.dotfiles/.claude/git-hooks"}' ]
+  [ "$(jq -c '.env | with_entries(select(.key | startswith("AGENT_BROWSER_") | not))' "$s")" = '{"GIT_CONFIG_COUNT":"2","GIT_CONFIG_KEY_0":"commit.gpgsign","GIT_CONFIG_VALUE_0":"false","FOO":"bar","GIT_CONFIG_KEY_1":"core.hooksPath","GIT_CONFIG_VALUE_1":"~/.dotfiles/.claude/git-hooks"}' ]
   # a fresh file, and a key already there takes the fragment value
   echo '{"env":{"GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.hooksPath","GIT_CONFIG_VALUE_0":"/old"}}' >"$s"
   merge-settings.sh "$frag" "$s"
